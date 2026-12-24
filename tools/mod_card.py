@@ -88,7 +88,10 @@ class Guide:
     def stage(self, root, letter, task):
         self.cards.look(letter, boot.plan_script)  # refuses a wrong card before anything is written
         info = cbasic.card.inspect_card(root)
-        staged = cbasic.stage_script_files(root, task, self.home / "card-files", confirmed_warnings=info.warnings)
+        # strict_target=False: the script that makes a new firmware copy. do("enabled") compares that with the first copy, and the
+        # camera was found to be an R5 with 2.2.1 before this step.
+        staged = cbasic.stage_script_files(root, task, self.home / "card-files", confirmed_warnings=info.warnings, exact_size=True,
+                                           strict_target=False)
         self.cards.mark(letter, boot.plan_script, self.home / "card-backups")
         return staged.baseline_gang1
 
