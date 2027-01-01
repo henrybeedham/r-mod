@@ -42,7 +42,7 @@ from gui import bundle, card, checks, report as report_mod, runner, shots, theme
 import gui.wizard as wizard_mod
 import screenshots as screenshots_mod
 from gui.prep_state import EXPLAIN, PrepState
-from gui.state import CHECKING, FAILED, OK, AssistantState, default_output_dir
+from gui.state import CHECKING, FAILED, NOT_TOGETHER, OK, AssistantState, default_output_dir
 from gui.theme import BUSY, DANGER, INFO, NEUTRAL, SPACE, SUCCESS, WARNING
 from gui.wizard import (BLOCKED, BOOTDISK, BUILD, CAMERA, CAMERA_MODELS, CARD, CARD_BADGES, DONE,
                         FEATURES, FIRMWARE_MAX, GROUPS, GUIDE, CAMERA_CARD_CHECKLIST, NEEDS_ACTION, OTHER_MODEL,
@@ -163,11 +163,13 @@ OPTION_TEXT = {
                    "switch, or the trash button in the menu to change one. Needs XPan."),
     "focus_bracket": ("Focus bracketing with flash", "Focus bracketing with the mechanical shutter or 1st curtain, so a flash can fire, and more. "
                       "Not with XPan."),
+    "calm_edges": ("Calmer edges in movies", "Less wobble at the edges when you film in the hand with a wide lens. A fourth choice of "
+                   "Digital IS, beside Canon’s Off, On and Enhanced. Not with XPan or focus bracketing."),
 }
 OPTION_ORDER = ("crop_ratio", "screenshot", "record_indicator", "record_stop_indicator", "shutter_count",
-                "focus_bracket")
+                "focus_bracket", "calm_edges")
 CHOICE_TEXT = {"ding": "Ding", "chirp2": "Chirp", "2k150loud": "Beep", "dong": "Dong", "rate": "On",
-               "total": "Total", "both": "Total + mechanical", "mechanical": "On"}
+               "total": "Total", "both": "Total + mechanical", "mechanical": "On", "on": "On", "log": "On, with a test log"}
 STATUS_SHORT = {"private-lab-verified": "Tested", "hardware-untested": "Not tested yet",
                 "experimental": "Not tested yet"}
 
@@ -1956,6 +1958,7 @@ class App:
         xpan, _custom, extras = self._current_ticks()
         if on:
             extras[option_id] = self._preferred_choice(option_id)
+            extras.pop(NOT_TOGETHER.get(option_id), None)
             profiles = self.state.manifest.options[option_id].profiles
             xpan = XPAN in profiles and (xpan or EXTRAS not in profiles)
         else:

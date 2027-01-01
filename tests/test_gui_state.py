@@ -80,15 +80,28 @@ class StateTests(unittest.TestCase):
         # shutter-feedback (both off only) + xpan-crop x 4 start x 2 stop cues + extras without "both off"
         self.assertEqual(combos, 1 + 2 * len(indicator.values) * len(stop.values) - 1)
 
+    def test_calm_edges_and_focus_bracketing_take_turns(self):
+        s = state.AssistantState()
+        s.set_profile("extras")
+        s.set_option("focus_bracket", "mechanical")
+        s.set_option("calm_edges", "on")
+        self.assertEqual((s.options["focus_bracket"], s.options["calm_edges"]), ("off", "on"))
+        s.set_option("focus_bracket", "off")
+        self.assertEqual(s.options["calm_edges"], "on")
+        s.set_option("focus_bracket", "mechanical")
+        self.assertEqual((s.options["focus_bracket"], s.options["calm_edges"]), ("mechanical", "off"))
+
     def test_incompatible_option_is_disabled_with_a_reason_and_reset_on_profile_change(self):
         s = state.AssistantState()
         s.set_profile("xpan-crop")
         s.set_option("record_indicator", "ding")
         s.set_option("record_stop_indicator", "dong")
-        view, stop_view, shot_view, count_view, ratio_view, focus_view = s.option_views()
-        self.assertEqual((view.id, stop_view.id, shot_view.id, count_view.id, ratio_view.id),
-                         ("record_indicator", "record_stop_indicator", "screenshot", "shutter_count", "crop_ratio"))
+        view, stop_view, shot_view, count_view, ratio_view, focus_view, calm_view = s.option_views()
+        self.assertEqual((view.id, stop_view.id, shot_view.id, count_view.id, ratio_view.id, calm_view.id),
+                         ("record_indicator", "record_stop_indicator", "screenshot", "shutter_count", "crop_ratio", "calm_edges"))
         self.assertEqual((focus_view.id, focus_view.enabled), ("focus_bracket", True))
+        self.assertFalse(calm_view.enabled)
+        self.assertIn("without XPan", calm_view.reason)
         self.assertTrue(shot_view.enabled)
         self.assertEqual(shot_view.value, "off")
         self.assertTrue(stop_view.enabled)
@@ -102,7 +115,7 @@ class StateTests(unittest.TestCase):
         s.set_profile("shutter-feedback")
         for view in s.option_views():
             self.assertFalse(view.enabled)
-            self.assertIn("extras" if view.id == "focus_bracket" else "xpan-crop", view.reason)
+            self.assertIn("extras" if view.id in ("focus_bracket", "calm_edges") else "xpan-crop", view.reason)
             self.assertEqual(view.value, "off")
         with self.assertRaisesRegex(ValueError, "xpan-crop"):
             s.set_option("record_indicator", "ding")

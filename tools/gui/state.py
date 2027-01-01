@@ -24,6 +24,9 @@ from gui import bundle
 
 UNCHECKED, CHECKING, OK, FAILED = "unchecked", "checking", "ok", "failed"
 
+# Options that one build can't have at the same time (calm_edges.NOT_WITH_FOCUS_BRACKET of the builder).
+NOT_TOGETHER = {"focus_bracket": "calm_edges", "calm_edges": "focus_bracket"}
+
 
 @dataclass
 class Check:
@@ -116,6 +119,9 @@ class AssistantState:
         if not enabled and value != option.default:
             raise ValueError(reason)
         self.options[option_id] = value
+        other = NOT_TOGETHER.get(option_id)
+        if other and value != option.default:  # the builder refuses both: the last choice stays
+            self.options[other] = self.manifest.options[other].default
 
     def input_policy(self, input_id: str) -> str:
         return dict(self.manifest.profiles[self.profile].inputs)[input_id]

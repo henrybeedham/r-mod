@@ -21,9 +21,10 @@ TOOLS_DIR = Path(__file__).resolve().parent
 ROOT = TOOLS_DIR.parent
 SRC_DIR = ROOT / "src" / "r5_221"
 XPAN_TOOLS_DIR = ROOT / "src" / "experimental" / "xpan" / "tools"
+CALM_EDGES_TOOLS_DIR = ROOT / "src" / "experimental" / "is_calm_edges" / "tools"
 CONFIG_DIR = ROOT / "config"
 
-for _path in (TOOLS_DIR, XPAN_TOOLS_DIR):
+for _path in (TOOLS_DIR, XPAN_TOOLS_DIR, CALM_EDGES_TOOLS_DIR):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
@@ -55,6 +56,7 @@ import screenshot as sc
 import shutter_count as shc
 import crop_ratio as cr
 import focus_bracket as fb
+import calm_edges as ce
 from toolchain import POLICY_PATH, admit_toolchain, controlled_environment
 
 PROVENANCE_FILENAMES = ("conversion.json", "pcm-facts.json")
@@ -66,6 +68,7 @@ SCREENSHOT = FEATURES.options["screenshot"]
 SHUTTER_COUNT = FEATURES.options["shutter_count"]
 CROP_RATIO = FEATURES.options["crop_ratio"]
 FOCUS_BRACKET = FEATURES.options["focus_bracket"]
+CALM_EDGES = FEATURES.options["calm_edges"]
 # Option id (also the build_image parameter it fills) -> its owner module and choice catalog.
 OPTION_CATALOGS = {
     "record_indicator": (ri, "CHOICES"),
@@ -74,6 +77,7 @@ OPTION_CATALOGS = {
     "shutter_count": (shc, "CHOICES"),
     "crop_ratio": (cr, "CHOICES"),
     "focus_bracket": (fb, "CHOICES"),
+    "calm_edges": (ce, "CHOICES"),
 }
 
 
@@ -355,6 +359,7 @@ def check_rom(
     shutter_count: str | None = None,
     crop_ratio: str | None = None,
     focus_bracket: str | None = None,
+    calm_edges: str | None = None,
     manifest: dict = M,
     target_contract: dict = TARGET_CONTRACT,
     xpan_contract: dict = XPAN_TARGET_CONTRACT,
@@ -369,6 +374,7 @@ def check_rom(
         "record_indicator": record_indicator, "record_stop_indicator": record_stop_indicator, "screenshot": screenshot,
         "shutter_count": shutter_count, "crop_ratio": crop_ratio,
         "focus_bracket": focus_bracket,
+        "calm_edges": calm_edges,
     }
     violations = [
         v
@@ -388,6 +394,7 @@ def check_rom(
             shutter_count=shutter_count,
             crop_ratio=crop_ratio,
             focus_bracket=focus_bracket,
+            calm_edges=calm_edges,
             manifest=manifest,
             target_contract=target_contract,
             xpan_contract=xpan_contract,
@@ -408,6 +415,7 @@ def check_rom(
         "shutter_count": shc.admit_choice(shutter_count) if profile in XPAN_BUILD_PROFILES else None,
         "crop_ratio": cr.admit_choice(crop_ratio) if profile in CROP_RATIO.profiles else None,
         "focus_bracket": fb.admit_choice(focus_bracket) if profile in FOCUS_BRACKET.profiles else None,
+        "calm_edges": ce.admit_choice(calm_edges) if profile in CALM_EDGES.profiles else None,
         "target": provenance["target"],
         "resolved_path": str(rom_resolved),
         "bytes": provenance["bytes"],
@@ -441,6 +449,7 @@ def build_image(
     shutter_count: str | None = None,
     crop_ratio: str | None = None,
     focus_bracket: str | None = None,
+    calm_edges: str | None = None,
 ) -> dict:
     """Execute an offline build for shutter-feedback (default), xpan-crop or extras (xpan-crop's extras, no crop)."""
     error = api_selection_error(
@@ -451,12 +460,15 @@ def build_image(
             "record_indicator": record_indicator, "record_stop_indicator": record_stop_indicator,
             "screenshot": screenshot, "shutter_count": shutter_count, "crop_ratio": crop_ratio,
         "focus_bracket": focus_bracket,
+            "calm_edges": calm_edges,
         },
     )
     if error:
         raise ValueError(error)
     if rom_path is None and fb.enabled(fb.admit_choice(focus_bracket)):
         raise ValueError(NO_ROM_FOCUS_BRACKET)
+    if fb.enabled(fb.admit_choice(focus_bracket)) and ce.enabled(ce.admit_choice(calm_edges)):
+        raise ValueError(ce.NOT_WITH_FOCUS_BRACKET)
     if profile in XPAN_BUILD_PROFILES:
         from xpan_build import build_xpan_image
 
@@ -479,6 +491,7 @@ def build_image(
             shutter_count=shutter_count,
             crop_ratio=crop_ratio,
             focus_bracket=focus_bracket,
+            calm_edges=calm_edges,
             **({} if XPAN_BUILD_PROFILES[profile] else {"crop": False}),
         )
     """Execute the full offline shutter-feedback build into a fresh output directory."""
@@ -1085,6 +1098,8 @@ def main(argv: list[str] | None = None) -> int:
         ap.error(error)
     if args.rom is None and fb.enabled(fb.admit_choice(args.focus_bracket)):
         ap.error(NO_ROM_FOCUS_BRACKET)
+    if fb.enabled(fb.admit_choice(args.focus_bracket)) and ce.enabled(ce.admit_choice(args.calm_edges)):
+        ap.error(ce.NOT_WITH_FOCUS_BRACKET)
 
     record = build_image(
         rom_path=args.rom,
@@ -1099,6 +1114,7 @@ def main(argv: list[str] | None = None) -> int:
         shutter_count=args.shutter_count,
         crop_ratio=args.crop_ratio,
         focus_bracket=args.focus_bracket,
+        calm_edges=args.calm_edges,
     )
     indicator = record.get("record_indicator") or {}
     print(
@@ -1125,6 +1141,8 @@ def main(argv: list[str] | None = None) -> int:
                    if args.profile in CROP_RATIO.profiles else {}),
                 **({"focus_bracket": (record.get("focus_bracket") or {}).get("choice", "off")}
                    if args.profile in FOCUS_BRACKET.profiles else {}),
+                **({"calm_edges": (record.get("calm_edges") or {}).get("choice", "off")}
+                   if args.profile in CALM_EDGES.profiles else {}),
             }
         )
     )

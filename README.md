@@ -67,6 +67,7 @@ Every subject has its own icon, and the focal length follows your zoom:
 | Feature | What you get | Where |
 | --- | --- | --- |
 | **Canon Log 2** | Use it with Cinema Gamut. Greys and pure colours measured within 6 of 1,023 steps of Canon's formula, in 4K 25p. No extra dynamic range | Canon Log menu |
+| **Calmer edges in movies** | Less wobble at the edges when you film in the hand with a wide lens. A prototype by WhiteAvocad0's project, tried there on one camera with one lens; **not tried on a camera in this version**. Only in an image that you build yourself, without focus bracketing: [what it does](src/experimental/is_calm_edges/docs/calm-edges.md) | Canon's *Digital IS* menu |
 | **Movies past 30 minutes** | A new file every 28 minutes, nothing lost in between, also RAW | Mod, *Extras* |
 
 ### Focus stacks

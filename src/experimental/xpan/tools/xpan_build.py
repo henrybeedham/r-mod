@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import struct
 import subprocess
+import sys
 from typing import Callable, NamedTuple
 
 XPAN_TOOLS_DIR = Path(__file__).resolve().parent
@@ -17,6 +18,9 @@ REPO_ROOT = XPAN_SRC_DIR.parents[2]
 R5_221_SRC_DIR = REPO_ROOT / "src" / "r5_221"
 TOOLS_DIR = REPO_ROOT / "tools"
 CONFIG_DIR = REPO_ROOT / "config"
+CALM_EDGES_TOOLS_DIR = XPAN_SRC_DIR.parent / "is_calm_edges" / "tools"  # --calm-edges of --profile extras has its own folder
+if str(CALM_EDGES_TOOLS_DIR) not in sys.path:
+    sys.path.append(str(CALM_EDGES_TOOLS_DIR))
 
 import feature_contract
 import frame_native_profile
@@ -30,6 +34,8 @@ import screenshot as sc
 import shutter_count as shc
 import crop_ratio as cr
 import focus_bracket as fb
+import calm_edges as ce
+import canon_names
 
 from contracts import (
     MANIFEST as M,
@@ -277,6 +283,7 @@ def _tracked_input_paths() -> list[Path]:
     paths.extend(XPAN_SRC_DIR / n for n in shc.SOURCE_NAMES)
     paths.extend(XPAN_SRC_DIR / n for n in cr.SOURCE_NAMES)
     paths.extend(XPAN_SRC_DIR / n for n in fb.SOURCE_NAMES)
+    paths.extend((*ce.INPUTS, *canon_names.INPUTS))
     paths.extend(
         CONFIG_DIR / n
         for n in (
@@ -319,24 +326,26 @@ def _tracked_input_paths() -> list[Path]:
 
 def _optional_extensions(
     indicator_on: bool, screenshot_on: bool, count_on: bool = False, crop: bool = True, ratio_on: bool = False,
-    focus_on: bool = False,
+    focus_on: bool = False, calm_on: bool = False,
 ) -> tuple[str, ...]:
-    """Opt-in hook extensions in their fixed order (record indicator, screenshot, shutter count, crop ratio, focus bracket)."""
+    """Opt-in hook extensions in their fixed order (record indicator, screenshot, shutter count, crop ratio, focus bracket, calm edges)."""
     return (
         *((ri.HOOK_EXTENSION,) if indicator_on else ()), *((sc.HOOK_EXTENSION,) if screenshot_on else ()),
         *(shc.extensions(crop) if count_on else ()), *((cr.HOOK_EXTENSION,) if ratio_on else ()),
         *(fb.HOOK_EXTENSIONS if focus_on else ()),
+        *((ce.HOOK_EXTENSION,) if calm_on else ()),
     )
 
 
 NO_EXTRA_MESSAGE = (
     "a build without the XPan crop needs at least one of --record-indicator, --record-stop-indicator, --screenshot, "
-    "--shutter-count, --focus-bracket"
+    "--shutter-count, --focus-bracket, --calm-edges"
 )
 
 
 def _worker_limitation(
-    indicator_on: bool, screenshot_on: bool, count_on: bool, crop: bool, ratio_on: bool = False, focus_on: bool = False
+    indicator_on: bool, screenshot_on: bool, count_on: bool, crop: bool, ratio_on: bool = False, focus_on: bool = False,
+    calm_on: bool = False
 ) -> str:
     """What the resident worker runs each tick, for the build record."""
     name = "XPan worker" if crop else "Extras worker (no XPan crop)"
@@ -344,6 +353,7 @@ def _worker_limitation(
         *(["rec_tone_step"] if indicator_on else []), *(["combo_observe_step"] if screenshot_on else []),
         *(["shutter_count_step"] if count_on else []), *(["crop_store_step"] if ratio_on else []),
         *(["focus_bracket_step"] if focus_on else []),
+        *(["calm_edges_step"] if calm_on else []),
     ]
     if not steps:
         return "Headless XPan worker runs boot_mmu_tick only; shutter audio disabled"
@@ -352,10 +362,10 @@ def _worker_limitation(
 
 def _camera_regions(
     target_contract: dict, xpan_contract: dict, indicator_on: bool, screenshot_on: bool, count_on: bool,
-    ratio_on: bool = False, crop: bool = False,
+    ratio_on: bool = False, crop: bool = False, calm_on: bool = False,
 ) -> list[dict]:
     """The parts of Canon's ROM that the camera compares, for the crop and the extras that this build has."""
-    selected = zip(no_dump.EXTRAS, (indicator_on, screenshot_on, count_on, ratio_on), strict=True)
+    selected = zip(no_dump.EXTRAS, (indicator_on, screenshot_on, count_on, calm_on, ratio_on), strict=True)
     return no_dump.regions(target_contract, xpan_contract, tuple(name for name, on in selected if on), crop)
 
 
@@ -422,6 +432,7 @@ def admit_xpan_rom(
     shutter_count: str | None = None,
     crop_ratio: str | None = None,
     focus_bracket: str | None = None,
+    calm_edges: str | None = None,
     manifest: dict = M,
     target_contract: dict = TARGET_CONTRACT,
     xpan_contract: dict = XPAN_TARGET_CONTRACT,
@@ -458,7 +469,11 @@ def admit_xpan_rom(
     focus_on = fb.enabled(fb.admit_choice(focus_bracket))
     if focus_on and crop and not ratio_on:
         raise ValueError(f"{fb.FLAG} with the XPan crop needs {cr.FLAG} {cr.CAMERA}")
-    optional_extensions = _optional_extensions(indicator_on, screenshot_on, count_on, crop, ratio_on, focus_on)
+    calm_edges = ce.admit_choice(calm_edges, crop=crop)
+    calm_on = ce.enabled(calm_edges)
+    if calm_on and focus_on:
+        raise ValueError(ce.NOT_WITH_FOCUS_BRACKET)
+    optional_extensions = _optional_extensions(indicator_on, screenshot_on, count_on, crop, ratio_on, focus_on, calm_on)
     if not crop and not optional_extensions:
         raise ValueError(NO_EXTRA_MESSAGE)
     if rom_path is not None:
@@ -487,15 +502,16 @@ def admit_xpan_rom(
     shc.check_hooks(hooks_to_check, selected=count_on, crop=crop)
     cr.check_hooks(hooks_to_check, selected=ratio_on)
     fb.check_hooks(hooks_to_check, selected=focus_on)
+    ce.check_hooks(hooks_to_check, selected=calm_on)
 
     if rom_path is None:
         validate_xpan_target_contract_consistency(
             manifest, target_contract, xpan_contract, hooks=hooks_to_check, record_indicator=indicator_on,
-            screenshot=screenshot_on, shutter_count=count_on, crop_ratio=ratio_on,
+            screenshot=screenshot_on, shutter_count=count_on, crop_ratio=ratio_on, calm_edges=calm_on,
             guard_pages=[int(v, 16) for v in loaded_contract["source_guard_pages"]],
         )
         camera_regions = _camera_regions(
-            target_contract, xpan_contract, indicator_on, screenshot_on, count_on, ratio_on, crop
+            target_contract, xpan_contract, indicator_on, screenshot_on, count_on, ratio_on, crop, calm_on
         )
         provenance = no_dump.admission(target_contract, camera_regions)
         if not crop:
@@ -529,6 +545,7 @@ def admit_xpan_rom(
         **({"shutter_count": True} if count_on else {}),
         **({"crop_ratio": True} if ratio_on else {}),
         **({"focus_bracket": True} if focus_on else {}),
+        **({"calm_edges": True} if calm_on else {}),
         guard_pages=[int(v, 16) for v in loaded_contract["source_guard_pages"]],
         **({} if crop else {"crop": False}),
     )
@@ -586,6 +603,7 @@ def build_xpan_image(
     shutter_count: str | None = None,
     crop_ratio: str | None = None,
     focus_bracket: str | None = None,
+    calm_edges: str | None = None,
     crop: bool = True,
 ) -> dict:
     """Execute the offline experimental XPan crop-only build into a fresh directory.
@@ -598,6 +616,7 @@ def build_xpan_image(
     (tools/shutter_count.py); "off" (the default) links none of it. crop_ratio "camera"
     lets the user change the crop's ratio in the camera (tools/crop_ratio.py). focus_bracket
     "mechanical" is tools/focus_bracket.py; with the crop it needs crop_ratio "camera", whose switch is in its menu.
+    calm_edges "on" or "log" bends each movie picture by R Mod's own calculation (../is_calm_edges).
 
     crop=False (--profile extras) builds the same runtime and the selected extras
     without the XPan crop: no crop module, hook, framing row or menu vector, compiled
@@ -619,7 +638,11 @@ def build_xpan_image(
     focus_on = fb.enabled(fb.admit_choice(focus_bracket))
     if focus_on and crop and not ratio_on:
         raise ValueError(f"{fb.FLAG} with the XPan crop needs {cr.FLAG} {cr.CAMERA}")
-    optional_extensions = _optional_extensions(indicator_on, screenshot_on, count_on, crop, ratio_on, focus_on)
+    calm_edges = ce.admit_choice(calm_edges, crop=crop)
+    calm_on = ce.enabled(calm_edges)
+    if calm_on and focus_on:
+        raise ValueError(ce.NOT_WITH_FOCUS_BRACKET)
+    optional_extensions = _optional_extensions(indicator_on, screenshot_on, count_on, crop, ratio_on, focus_on, calm_on)
     if not crop and not optional_extensions:
         raise ValueError(NO_EXTRA_MESSAGE)
     indicator_facts = ri.facts(indicator, stop_indicator) if indicator_on else None
@@ -642,6 +665,7 @@ def build_xpan_image(
         shutter_count=shutter_count,
         crop_ratio=crop_ratio,
         focus_bracket=focus_bracket,
+        calm_edges=calm_edges,
         manifest=manifest,
         target_contract=target_contract,
         xpan_contract=xpan_contract,
@@ -653,7 +677,7 @@ def build_xpan_image(
     if from_camera:
         camera_checksums = no_dump.load_checksums()
         camera_regions = _camera_regions(
-            target_contract, xpan_contract, indicator_on, screenshot_on, count_on, ratio_on, crop
+            target_contract, xpan_contract, indicator_on, screenshot_on, count_on, ratio_on, crop, calm_on
         )
         row_objects = _row_table_objects(ratio_on) if crop else ()
 
@@ -720,6 +744,8 @@ def build_xpan_image(
         configuration["crop_ratio"] = ratio_facts
     if focus_on:
         configuration["focus_bracket"] = focus_facts
+    if calm_on:
+        configuration["calm_edges"] = ce.facts(calm_edges)
     if not crop:  # absent with the crop, for the same reason
         configuration["xpan_crop"] = False
     if from_camera:
@@ -878,6 +904,7 @@ def build_xpan_image(
         *([cr.DEFINE] if ratio_on else []),
         *(fb.DEFINES if focus_on else ()),
         *([fb.LEAN_DEFINE] if focus_on and crop else []),
+        *([ce.define(calm_edges)] if calm_on else []),
         *([] if crop else [CROP_OFF_DEFINE]),
     ]
     lean = crop and focus_on
@@ -902,6 +929,7 @@ def build_xpan_image(
                       *(shc.C_MODULES if count_on else ()), *(cr.C_MODULES if ratio_on else ()),
                       *(fb.C_MODULES if focus_on else ())]
     c_sources += [(XPAN_SRC_DIR / f"{name}.c", f"{name}.o") for name in dict.fromkeys(option_modules)]
+    c_sources += ce.c_sources(calm_edges)
     if indicator_on or screenshot_on or focus_on:
         c_sources.append((out / "rec-tone-bindings.c", "rec-tone-bindings.o"))
     if screenshot_on:
@@ -939,6 +967,7 @@ def build_xpan_image(
         *asm_modules, *(ri.ASM_MODULES if indicator_on else ()), *(sc.ASM_MODULES if screenshot_on else ()),
         *(shc.ASM_MODULES if count_on and not crop else ()), *(cr.ASM_MODULES if ratio_on else ()),
         *(fb.ASM_MODULES if focus_on else ()),
+        *(ce.ASM_MODULES if calm_on else ()),
     ):
         run(
             "gcc", "-c", "-x", "assembler-with-cpp", "-DR5_CROP_ONLY=1", *indicator_defines, "-mcpu=cortex-a9",
@@ -1144,6 +1173,10 @@ def build_xpan_image(
         retained = [n for n in fb.SYMBOLS if n in symbols]
         if retained:
             raise ValueError("focus bracket retained without opt-in: " + ", ".join(retained))
+    calm_record = ce.check_build(
+        calm_edges, out, run, data, symbols, feature["hooks"],
+        minimum_user_left=manifest["minimum_user_left"], remaining_user_bytes=layout["remaining_user_bytes"],
+    )
 
     loc = lambda name: symbols["_resident_load_offset"] + symbols[name] - symbols["_resident_start"]
     props_expected = struct.pack(f"<{len(observer['properties'])}I", *observer["properties"])
@@ -1259,6 +1292,7 @@ def build_xpan_image(
         "shutter_count": count_record,
         "crop_ratio": ratio_record,
         "focus_bracket": focus_record,
+        **({"calm_edges": calm_record} if calm_on else {}),
         "shutter_feedback": shutter_feedback_record,
         "configuration": configuration,
         "host_build_ok": True,
@@ -1296,7 +1330,7 @@ def build_xpan_image(
                 "Canonical registration can assert on request OOM",
                 "Stock logging/ACK internals have no proven nonblocking bound",
                 "8-byte MechaCounter second word is outside FIRST_U32 prefix",
-                _worker_limitation(indicator_on, screenshot_on, count_on, crop, ratio_on, focus_on),
+                _worker_limitation(indicator_on, screenshot_on, count_on, crop, ratio_on, focus_on, calm_on),
             ],
         },
     }
