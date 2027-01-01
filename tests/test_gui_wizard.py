@@ -333,6 +333,7 @@ class TestMode(Base):
     """Any camera can go through the setup steps as a test, after the person agrees."""
 
     def test_an_untested_camera_asks_for_consent_then_takes_the_short_test_path(self):
+        self.open_steps(bootdisk=True)  # closed in this version; the path behind the switch stays tested
         self.w.set_camera("EOS R6 Mark II", "1.5.0")
         self.assertTrue(self.w.test_mode)
         self.assertFalse(self.a.strict_rom)
@@ -370,6 +371,7 @@ class TestMode(Base):
         self.assertIsNone(facts.rom_sha256)
 
     def test_switching_back_to_r5_invalidates_unchecked_rom_and_unverified_bootdisk(self):
+        self.open_steps(bootdisk=True)  # closed in this version; the path behind the switch stays tested
         self.w.set_camera("EOS R6 Mark II", "1.5.0")
         self.w.set_consent(True)
         rom = self.tmp / "r6ii.bin"
@@ -460,9 +462,9 @@ class TestMode(Base):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def test_both_camera_steps_are_open_to_other_cameras(self):
-        """Both camera steps are open in test mode with unchecked ROM and unverified BootDisk handling."""
-        self.assertEqual(wz.OTHER_CAMERA_READY, {wz.ROM: True, wz.BOOTDISK: True})
+    def test_only_the_firmware_copy_is_open_to_other_cameras(self):
+        """The read-only firmware copy is open in test mode; the permanent BootDisk step is not."""
+        self.assertEqual(wz.OTHER_CAMERA_READY, {wz.ROM: True, wz.BOOTDISK: False})
 
     def test_each_camera_step_has_its_own_switch(self):
         self.w.set_camera("EOS R6", "1.8.2")

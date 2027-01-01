@@ -19,7 +19,7 @@ from pathlib import Path
 import mod_card_online as online
 import mod_card_write as boot
 import subject_files
-from cardprep import cbasic
+from cardprep import cbasic, devices
 
 HOME = Path.home() / "R5 focus stacking"
 RECIPE = Path(getattr(sys, "_MEIPASS", boot.ROOT / "build" / "mod-card")) / "recipe.json"
@@ -141,9 +141,21 @@ class Guide:
         try:
             files = subject_files.make(Path(update).read_bytes(), subject_files.parse_key(key))
             subject_files.put(self.home / "subject files", files)
-            (self.home / "key.txt").write_text(key.strip())  # it opened the file: no need to type it again
+            self.keep_key(key.strip())  # it opened the file: no need to type it again
         except subject_files.SubjectError as e:
             raise Problem(str(e))
+
+    def keep_key(self, key):
+        """In a file that only this user of the computer can read (on Windows the user's folder sees to that)."""
+        path = self.home / "key.txt"
+        path.unlink(missing_ok=True)
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+            f.write(key)
+
+    def undo(self, letter):
+        """Take our markers off the card again, with the backup made before. Returns False if they are not on it."""
+        backups = self.home / "card-backups"
+        return bool(self.cards.mark(letter, boot.plan_undo(backups), backups))
 
     def key(self):
         """What the person filled in last time, on this computer only."""
@@ -291,7 +303,7 @@ def removable():
 
 
 def eject(letter):
-    subprocess.run(["powershell", "-NoProfile", "-Command",
+    subprocess.run([devices.powershell(), "-NoProfile", "-Command",
                     f"(New-Object -ComObject Shell.Application).Namespace(17).ParseName('{letter}:').InvokeVerb('Eject'); Start-Sleep 4"],
                    creationflags=boot.QUIET, timeout=60)
     return not os.path.exists(f"{letter}:\\")
@@ -304,6 +316,12 @@ def describe(letter):
     except OSError:
         return f"{top(letter).name or letter}:  (can't be read)"
     return f"{top(letter).name or letter}:  {size:.0f} GB, {photos} photos and videos"
+
+
+def doubt(letter):
+    """A USB stick can look just like a card in a USB reader, so say it when the camera's own folder is missing."""
+    return "" if (top(letter) / "DCIM").is_dir() else ("\n\nThere is no DCIM folder on it, so it may not be a card from a camera. "
+                                                       "Make sure this is not a USB stick or another drive.")
 
 
 CARDS = boot
@@ -359,6 +377,8 @@ class Window:
         self.choice.pack(side="left", padx=8)
         self.again = ttk.Button(self.pick, text="Look again", command=self.find)
         self.again.pack(side="left")
+        self.back_out = ttk.Button(self.pick, text="Undo card", command=self.press_undo)
+        self.back_out.pack(side="right")
         if self.only:
             source = ttk.Frame(frame)
             source.pack(side="bottom", fill="x")
@@ -420,7 +440,7 @@ class Window:
         self.previous["state"] = "disabled" if not self.only and self.guide.step == "start" else "normal"
         self.cards["state"] = "normal"
         self.previous["text"] = "Set up a camera for the first time" if self.only else "One step back"
-        self.next["state"] = self.again["state"] = "normal"
+        self.next["state"] = self.again["state"] = self.back_out["state"] = "normal"
         self.found["text"] = ""
         self.find()
 
@@ -518,10 +538,23 @@ class Window:
                 self.status["text"] = "The card has changed. Look at the button again before you press it."
                 return
         what = self.next["text"] + "?" if self.only else "Write to this card?"
-        if step in ("script", "mod") and not self.box.askyesno("Right card?", f"{what}\n\n{self.choice.get()}", default="no"):
+        if step in ("script", "mod") and not self.box.askyesno("Right card?", f"{what}\n\n{self.choice.get()}{doubt(letter)}", default="no"):
             return
+        self.start(step, letter)
+
+    def press_undo(self):
+        """Make the chosen card an ordinary card again."""
+        if self.choice.current() < 0:
+            self.status["text"] = "Choose the SD card first."
+            return
+        letter = self.letters[self.choice.current()]
+        if self.box.askyesno("Undo card", "Take the start markers off this card? The camera then no longer starts the mod from it. "
+                             f"Photos and other files stay.\n\n{self.choice.get()}", default="no"):
+            self.start("undo", letter)
+
+    def start(self, step, letter):
         self.busy = True
-        for b in (self.next, self.previous, self.cards, self.again, *([self.browse] if self.only else [])):
+        for b in (self.next, self.previous, self.cards, self.again, self.back_out, *([self.browse] if self.only else [])):
             b["state"] = "disabled"
         self.status["text"] = "Working. This can take a minute. Do not take the card out." + (
             " Your Mac asks for your password, because the program writes to the card directly." if MAC and step not in ("start", "copy", "enabled") else "")
@@ -530,8 +563,12 @@ class Window:
 
     def work(self, step, letter):
         try:
-            self.guide.do(letter)
-            message = ""
+            if step == "undo":
+                message = ("The start markers are off the card, and that was checked. Eject it before you take it out." if self.guide.undo(letter) else
+                           "This card has no start markers. Nothing was changed.")
+            else:
+                self.guide.do(letter)
+                message = ""
             if step in ("script", "enable", "mod"):
                 message = ("Done. You can take the card out now." if eject(letter) else
                            f"Done. Now eject the card in {'Finder' if MAC else 'Windows Explorer'} before you take it out.")

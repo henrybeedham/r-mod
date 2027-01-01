@@ -18,6 +18,7 @@ is offered on macOS only.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import ctypes
 import json
 import os
 import plistlib
@@ -337,9 +338,17 @@ def classify_windows(disk: dict, partitions: list[dict], volumes: list[dict], sy
                      volume.get("FileSystemLabel") or "", f"{letter}:\\" if letter else "", "", tuple(r))
 
 
+def powershell() -> str:
+    """Windows' own PowerShell by its full path: a bare name would also find a powershell.exe next to this program."""
+    folder = ctypes.create_unicode_buffer(260)
+    if not 0 < ctypes.windll.kernel32.GetSystemDirectoryW(folder, 260) < 260:
+        raise DeviceError("Windows did not say where its system folder is.")
+    return os.path.join(folder.value, "WindowsPowerShell", "v1.0", "powershell.exe")
+
+
 def enumerate_windows(run_json: Callable[[str], object] | None = None) -> list[Candidate]:
     def default(command):
-        out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
+        out = subprocess.run([powershell(), "-NoProfile", "-NonInteractive", "-Command", command],
                              capture_output=True, check=True, timeout=60, text=True).stdout
         return json.loads(out) if out.strip() else None
     run = run_json or default

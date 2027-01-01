@@ -1,8 +1,9 @@
 """Put the built mod on a camera-formatted card (FAT32 or exFAT) and add Canon's two boot markers (Windows, as administrator).
 
 usage: python tools/mod_card_write.py DRIVE_LETTER BUILD_DIR [--write]     (without --write it only looks)
+       python tools/mod_card_write.py DRIVE_LETTER --undo                  (puts the boot area back as it was before the markers)
 
-Order: copy autoexec.bin and check it, back up the boot area, then write the marker sectors (FAT32: one, exFAT: four) and read them back.
+Order: copy autoexec.bin and check it, back up the boot area and check the backup, then write the marker sectors (FAT32: one, exFAT: four) and read them back.
 A card therefore never has the markers without a program. The checks and the plan are in tools/cardprep/layout.py.
 """
 import argparse
@@ -17,11 +18,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from cardprep import layout  # noqa: E402
+from cardprep import devices, layout  # noqa: E402
 
 # The only sector lists that may be written: all of them, or for exFAT the main half after an interrupted run.
 SECTORS = {layout.FAT32: ([], [0]), layout.EXFAT: ([], [12, 23, 0, 11], [0, 11])}
 SIZES = {"FAT32": (2 * 10**9, 34 * 10**9), "exFAT": (34 * 10**9, 2 * 10**12)}
+MBR, AREA, FACTS = "mbr.bin", "boot-area.bin", "backup.json"
 QUIET = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 LOCK, UNLOCK, DISMOUNT = 0x90018, 0x9001C, 0x90020
 
@@ -42,7 +44,7 @@ def identify(letter):
               "[pscustomobject]@{disk=$d.Number;size=$d.Size;bus=[string]$d.BusType;boot=$d.IsBoot;system=$d.IsSystem;"
               "sector=$d.LogicalSectorSize;offset=$p.Offset;psize=$p.Size;type=[string]$v.DriveType;fs=$v.FileSystem;"
               "parts=@(Get-Partition -DiskNumber $d.Number).Count} | ConvertTo-Json")
-    out = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True, check=True,
+    out = subprocess.run([devices.powershell(), "-NoProfile", "-Command", script], capture_output=True, text=True, check=True,
                          creationflags=QUIET)
     c = json.loads(out.stdout)
     low, high = SIZES.get(c["fs"], (0, 0))
@@ -72,15 +74,76 @@ def make_plan(mbr, area, card):
     return plan
 
 
+def new_folder(backups):
+    """A folder of our own for one backup; never one that is there already."""
+    folder = Path(backups) / f"{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 10**9:09}"
+    folder.mkdir(parents=True)
+    return folder
+
+
+def keep(path, data):
+    """Write a backup file and read it back."""
+    with open(path, "xb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    if path.read_bytes() != data:
+        raise SystemExit(f"The backup in {path.parent} does not read back correctly. The markers were not written.")
+
+
+def save_backup(backups, mbr, area, disk_bytes):
+    """The boot area as it is now, checked, before anything is written to it. Returns the folder."""
+    folder = new_folder(backups)
+    for name, data in ((MBR, mbr), (AREA, area)):
+        keep(folder / name, data)
+    keep(folder / FACTS, json.dumps({"disk_bytes": disk_bytes, MBR: layout.sha256(mbr), AREA: layout.sha256(area)}).encode())
+    return folder
+
+
+def clean_backups(backups, disk_bytes):
+    """(MBR, boot area) of the whole, undamaged backups of an unmarked card of this size, newest first."""
+    folders = [p for p in Path(backups).iterdir() if p.is_dir()] if Path(backups).is_dir() else []
+    for folder in sorted(folders, key=lambda p: p.name, reverse=True):
+        try:
+            mbr, area = (folder / MBR).read_bytes(), (folder / AREA).read_bytes()
+            if (folder / FACTS).exists():  # backups made before the Undo was added have no facts
+                facts = json.loads((folder / FACTS).read_bytes())
+                if facts != {"disk_bytes": disk_bytes, MBR: layout.sha256(mbr), AREA: layout.sha256(area)}:
+                    continue
+            volume = layout.inspect(mbr, area, disk_bytes=disk_bytes)
+        except (OSError, ValueError, layout.CardPrepError):
+            continue
+        if not volume.script_present and not any(m.present for m in volume.markers):
+            yield mbr, area
+
+
+def plan_undo(backups):
+    """A planner that puts back the newest backup that is of this very card; layout.plan_restore refuses any other."""
+    def plan(mbr, area, card):
+        layout.check_partition_start(mbr, area, disk_bytes=card["size"], reported_bytes=card["offset"],
+                                     reported_size=card["psize"])
+        for old_mbr, old_area in clean_backups(backups, card["size"]):
+            try:
+                found = layout.plan_restore(old_mbr, old_area, mbr, area, disk_bytes=card["size"])
+            except layout.CardPrepError:
+                continue
+            if not {w.sector for w in found.writes} <= {0, 11, 12, 23}:
+                raise SystemExit("Refused: unexpected plan.")
+            return found
+        raise SystemExit("There is no backup of this card on this computer, or the card was formatted after it. Nothing was written. "
+                         "Formatting the card in the camera with Low level format also removes the markers.")
+    return plan
+
+
 def write_plan(disk, volume, card, plan, mbr):
     for w in plan.writes:
         volume.seek(w.offset)
         if volume.write(w.after) != len(w.after):
-            raise SystemExit("The sector was not written completely. Do not use the card; format it in the camera.")
+            raise SystemExit("The sector was not written completely. Do not use the card: press Undo card, or format it in the camera.")
     os.fsync(volume.fileno())
     problems = layout.verify_written(plan, mbr, *read_card(disk, volume, card["size"]), disk_bytes=card["size"])
     if problems:
-        raise SystemExit(f"Read-back differs: {[str(p) for p in problems]}. Do not use the card; format it in the camera.")
+        raise SystemExit(f"Read-back differs: {[str(p) for p in problems]}. Do not use the card: press Undo card, or format it in the camera.")
 
 
 def plan_script(mbr, area, card):
@@ -101,14 +164,12 @@ def look(letter, planner=make_plan):
 
 
 def mark(letter, planner, backups):
-    """Back up the boot area, write the planned sector and read it back. Returns the backup folder, or None if nothing to do."""
-    card, mbr, area, plan = look(letter, planner)
+    """Back up the boot area, write the planned sectors and read them back. Returns the backup folder, or None if nothing to do.
+
+    The plan and the backup come from one read, made while no other program can use the card."""
+    card, seen, _, plan = look(letter, planner)
     if not plan.writes:
         return None
-    backup = backups / time.strftime("%Y%m%d-%H%M%S")
-    backup.mkdir(parents=True)
-    (backup / "mbr.bin").write_bytes(mbr)
-    (backup / "boot-area.bin").write_bytes(area)
     disk = rf"\\.\PhysicalDrive{card['disk']}"
     with open(rf"\\.\{letter}:", "r+b", buffering=0) as volume:
         for _ in range(20):
@@ -119,21 +180,31 @@ def mark(letter, planner, backups):
             raise SystemExit("Another program is using the card. Close Explorer windows showing it and try again. "
                              "The markers were not written.")
         try:
-            now_mbr, now_area = read_card(disk, volume, card["size"])
-            if not identify_disk(letter, card) or now_mbr != mbr:
+            mbr, area = read_card(disk, volume, card["size"])
+            if not identify_disk(letter, card) or mbr != seen:
                 raise SystemExit("Refused: the card changed. The markers were not written.")
-            write_plan(disk, volume, card, planner(now_mbr, now_area, card), mbr)
+            plan = planner(mbr, area, card)
+            if not plan.writes:
+                return None
+            backup = save_backup(backups, mbr, area, card["size"])
+            write_plan(disk, volume, card, plan, mbr)
             control(volume, DISMOUNT)
         finally:
             control(volume, UNLOCK)
     return backup
 
 
-def copy_mod(root, image, replace=False):
-    """Put the mod on the card by way of a checked temporary copy, so a bootable card always has a whole program."""
+def copy_mod(root, image, replace=False, backups=None):
+    """Put the mod on the card by way of a checked temporary copy, so a bootable card always has a whole program.
+
+    With backups, a different program that is replaced is kept there first."""
     target, new = root / "AUTOEXEC.BIN", root / "AUTOEXEC.NEW"
     if target.exists() and not replace and target.read_bytes() != image:
         raise SystemExit("Refused: another AUTOEXEC.BIN is on the card.")
+    if backups and target.exists():
+        old = target.read_bytes()
+        if old != image:
+            keep(new_folder(backups) / "AUTOEXEC.BIN", old)
     with open(new, "wb") as f:
         f.write(image)
         f.flush()
@@ -149,7 +220,7 @@ def install(letter, image, backups, replace=False):
     """The whole job: look first, then the program, then the markers. Returns mark()'s result."""
     look(letter)
     root = Path(f"{letter}:/")
-    copy_mod(root, image, replace)
+    copy_mod(root, image, replace, backups)
     backup = mark(letter, make_plan, backups)
     if (root / "AUTOEXEC.BIN").read_bytes() != image:
         raise SystemExit("The mod no longer reads back correctly. Do not use the card; format it in the camera.")
@@ -159,12 +230,19 @@ def install(letter, image, backups, replace=False):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("letter")
-    ap.add_argument("build", type=Path)
+    ap.add_argument("build", type=Path, nargs="?")
     ap.add_argument("--write", action="store_true")
+    ap.add_argument("--undo", action="store_true")
     args = ap.parse_args()
     letter = args.letter.rstrip(":").upper()
     if len(letter) != 1 or letter not in "DEFGHIJKLMNOPQRSTUVWXYZ":
         raise SystemExit("Refused: drive letter.")
+    if args.undo == bool(args.build) or args.undo and args.write:
+        ap.error("give either BUILD_DIR or --undo")
+    if args.undo:
+        backups = ROOT / "card-backups"
+        print("The markers were taken off." if mark(letter, plan_undo(backups), backups) else "There was nothing to undo.")
+        return
     image = (args.build / "autoexec.bin").read_bytes()
     want = json.loads((args.build / "build.json").read_text())["format"]["sha256"]
     if hashlib.sha256(image).hexdigest() != want:
@@ -180,7 +258,7 @@ def main():
 
 def identify_disk(letter, card):
     """Same disk as before; asks only for facts that Windows can give while the volume is locked."""
-    out = subprocess.run(["powershell", "-NoProfile", "-Command",
+    out = subprocess.run([devices.powershell(), "-NoProfile", "-Command",
                           f"$p=Get-Partition -DriveLetter {letter}; \"$($p.DiskNumber) $($p.Offset) $($p.Size)\""],
                          capture_output=True, text=True, creationflags=QUIET)
     return out.stdout.split() == [str(card["disk"]), str(card["offset"]), str(card["psize"])]

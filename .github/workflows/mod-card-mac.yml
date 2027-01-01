@@ -1,17 +1,36 @@
 name: mod-card-mac
 
-# The card program (tools/mod_card.py) for Mac: tests it with a pretend card and packs it. Nothing is released by this:
+# The card program (tools/mod_card.py): tests it with a pretend card on Mac and Windows, and packs it for Mac. Nothing is released by this:
 # the zips are artifacts of the run, for testers.
 
 on:
   workflow_dispatch:
-  push:
-    branches: [mac-card]
+  pull_request:
+    paths:
+      - "tools/*mod_card*"
+      - "tools/subject_files.py"
+      - "tools/cardprep/**"
+      - "tests/*mac*"
+      - "packaging/requirements.txt"
+      - ".github/workflows/mod-card-mac.yml"
 
 permissions:
   contents: read
 
 jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.13"
+      - name: Tests with a card in memory
+        run: python -m unittest tests/test_mod_card_mac.py
+      - name: Windows' own PowerShell, asked about the drives
+        run: python -c "import sys; sys.path.insert(0, 'tools'); import mod_card; from cardprep import devices; print(devices.powershell(), mod_card.removable(), [c.label() for c in devices.enumerate_windows()])"
+
   app:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
@@ -23,12 +42,12 @@ jobs:
           - { runner: macos-latest, name: apple, machine: arm64 }
           - { runner: macos-15-intel, name: intel, machine: x86_64 }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
       - run: test "$(python -c 'import platform; print(platform.machine())')" = "${{ matrix.machine }}"
-      - run: python -m pip install -r packaging/requirements.txt
+      - run: python -m pip install --require-hashes -r packaging/requirements.txt
       - name: Tests with a pretend Mac and card
         run: python -m unittest tests/test_mod_card_mac.py tests/test_subject_files.py tests/test_cardprep_devices.py tests/test_cardprep_rawio.py tests/test_cardprep_workflow.py
       - name: This Mac, with a disk image as the card
@@ -39,7 +58,7 @@ jobs:
         run: |
           ditto -x -k out/R5-mod-card-mac-*.zip unpacked
           "unpacked/R5 mod card/R5 mod card.app/Contents/MacOS/R5 mod card" --self-test
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: R5-mod-card-mac-${{ matrix.name }}
           path: out/*.zip

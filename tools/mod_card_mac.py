@@ -112,14 +112,13 @@ class Cards:
         """Back up the boot area, write the planned sectors and read them back. Returns the backup folder, or None if nothing to do."""
         with plain():
             cand, card = self.identify(folder)
-            backup = Path(backups) / f"{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 10**9:09}"
+            backup = None
 
             def make(mbr, area):
+                nonlocal backup
                 plan = planner(mbr, area, card)
                 if plan.writes:
-                    backup.mkdir(parents=True)
-                    (backup / "mbr.bin").write_bytes(mbr)
-                    (backup / "boot-area.bin").write_bytes(area)
+                    backup = boot.save_backup(backups, mbr, area, card["size"])
                 return plan
 
             self.ops.unmount(cand)
@@ -131,10 +130,10 @@ class Cards:
                     if not result["possibly_written"]:
                         raise SystemExit(f"Nothing was written to the boot area: {result['error']}")
                     raise SystemExit(f"The boot area was not written well ({result.get('error', 'it reads back differently')}). "
-                                     "Do not use the card; format it in the camera.")
+                                     "Do not use the card: press Undo card, or format it in the camera.")
                 problems = layout.verify_written(plan, mbr, bytes.fromhex(result["mbr_hex"]), bytes.fromhex(result["area_hex"]), disk_bytes=card["size"])
                 if problems:
-                    raise SystemExit(f"Read-back differs: {[str(p) for p in problems]}. Do not use the card; format it in the camera.")
+                    raise SystemExit(f"Read-back differs: {[str(p) for p in problems]}. Do not use the card: press Undo card, or format it in the camera.")
                 return backup
             finally:
                 self.mount(cand)
@@ -142,7 +141,7 @@ class Cards:
     def install(self, folder, image, backups, replace=False):
         """The whole job: look first, then the program, then the markers. An update has them already: one password window less."""
         plan = self.look(folder)
-        boot.copy_mod(Path(folder), image, replace)
+        boot.copy_mod(Path(folder), image, replace, backups)
         if plan.writes:
             backup = self.mark(folder, boot.make_plan, backups)
         else:

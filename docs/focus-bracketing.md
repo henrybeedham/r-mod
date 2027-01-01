@@ -47,9 +47,13 @@ You need the original EOS R5 with firmware `2.2.1`, Windows 10 or 11, an SD card
 2. Start **R5 mod card**. Windows may say it doesn't know the program, because it isn't signed. Choose **More info**, **Run anyway**. It asks for administrator rights, because it writes the card's boot markers directly.
 3. Choose **Set up a camera for the first time** and follow the five steps. Your camera saves a copy of its firmware on the card, and the program checks that the mod fits it. Then it asks before it prepares the step that turns on BootDisk. **That camera setting stays on for good.**
 
+**On a Mac** the same program exists as a test version, not yet tried with a real card and camera: see [`tools/make_mod_card_mac.py`](../tools/make_mod_card_mac.py). It takes an SD slot or a USB card reader, and Apple's own window asks for your password.
+
+**Undo card** takes the start markers off a card again, with the backup the program made on this computer (`R5 focus stacking/card-backups` in your user folder). The photos stay. It works until the card is formatted.
+
 After that you can put the mod on more cards, also larger ones. To update a card that already has the mod, just put it in the computer: its photos stay, and no firmware copy is needed.
 
-When there is a new version of the mod, the program gets it from this repository's releases and checks its signature. You only need to download the program again when it says so. It holds no Canon code: the missing pieces come from your camera's firmware copy, and the result must match the tested version exactly. Don't share that copy or a finished card, because they contain Canon's code.
+When there is a new version of the mod, the program gets it from this repository's releases and checks its signature. It looks each time it starts, and only puts a new version on a card when you press the button. Whoever holds the signing key decides what such an update contains: if you don't want to rely on that, build it yourself. You only need to download the program again when it says so. It holds no Canon code: the missing pieces come from your camera's firmware copy, and the result must match the tested version exactly. Don't share that copy or a finished card, because they contain Canon's code.
 
 ## Build it yourself
 
@@ -181,10 +185,14 @@ Tested with a Godox V100 on low power. Other flashes and radio triggers may not 
 
 The automatic modes stay at 1/8000. With the other shutters the time goes back to 1/8000. It halves the light, not the 16.9 ms the read-out takes, so fast subjects bend as much as before. Don't use exposure bracketing with it: that has not been checked.
 
+**Go back to 1/8000 or slower before you start the camera without the mod card.** Canon's own live view stops the camera above 1/8000. It normally lowers the time by itself, but with a flash there can be a case where it doesn't. If that happens, take the flash off, or start with the mod card and choose a slower time.
+
 ## Known limits
 
 - Use manual flash power. The stacks have no pre-flash, so E-TTL can't measure.
 - After a very quick tap, a stack of 999 can keep running. Press the button and let go once more to stop it.
+- *Format card* on a card with the mod only erases photos. Protected photos and other files stay. To empty a card completely, for example before you sell it, use *Low level format*.
+- Taking the card or the battery out while the mod saves its settings can lose those settings, not the mod.
 - *Low level format* removes the mod. The card then has to be prepared again.
 - Don't delete `AUTOEXEC.BIN` alone from a prepared card: the camera may not start with that card in it.
 - If the camera freezes, take out the battery and the card, then start without the card.

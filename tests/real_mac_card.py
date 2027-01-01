@@ -98,6 +98,9 @@ def main():
                 assert bool(cards.install(folder, mod, home, replace=True)) == marks
                 assert (Path(folder) / "AUTOEXEC.BIN").read_bytes() == mod and facts().markers_present
             print("mod card ok, update ok")
+            assert cards.mark(folder, boot.plan_undo(home), home) and not facts().markers_present
+            assert cards.mark(folder, boot.plan_undo(home), home) is None
+            print("undo ok")
             cards.removable()
             assert cards.eject(folder) and not os.path.exists(folder)
             print("ejected; real Mac test passed")
