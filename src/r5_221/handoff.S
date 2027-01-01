@@ -118,6 +118,7 @@ canon_start:
  mov r3, r8
  blx canon_start_prepare
  mov sp, r9
+ bic r0, r0, #1 /* CANON_START_LATE: only a note, no part of the address */
  /* 0: the boot loader is not known well enough. Canon's program would then lack its start address for the second core or the
   * CamIF programs, and could leave lens and sensor hardware half started. */
  cmp r0, #0

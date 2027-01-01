@@ -306,9 +306,9 @@ class CanonStartTests(unittest.TestCase):
 
     def test_canon_starts_with_the_programs_loaded_and_also_when_they_are_late(self):
         data = self.camif_loader()
-        for loaded in (1, 0):
+        for loaded in (1, 0):  # late: bit 0 is the note CANON_START_LATE
             self.assertEqual(self.decide(data, loaded=loaded),
-                             (SLOT, [(FIRMWARE["camif_fixup"], FIRMWARE["camif_status"])]))
+                             (SLOT | (not loaded), [(FIRMWARE["camif_fixup"], FIRMWARE["camif_status"])]))
 
     def test_a_function_that_is_missing_changed_or_there_twice_stops_the_start(self):
         for name, at, code in zip(("prepare", "called", "status"), (PREPARE, CALLED, STATUS), self.codes):
@@ -372,22 +372,27 @@ class HandoffSourceTests(unittest.TestCase):
         for text in self.sources:
             entry = text.split(".section .resident")[0]
             self.assertEqual(entry.count("canon_start\n"), 1)
-            self.assertIn(" ldr r3, =FW_SIGNATURE\n cmp r2, r3\n bne canon_start\n", entry)
+            self.assertRegex(entry, r" ldr r3, =FW_SIGNATURE\n( mov r10, r2 /\* for the message \*/\n)? cmp r2, r3\n bne canon_start\n")
             self.assertEqual(entry.split("ldr r0, =FW_MAIN_START")[0].count("bne stage0_fail"), 2)
 
     def test_both_builds_have_the_same_way_back(self):
+        """The XPan handoff.S shows the message between the answer and the jump, the other one does not; the rest is the same."""
         first, second = (text.split("\ncanon_start:\n")[1].split(".ltorg")[0] for text in self.sources)
-        self.assertEqual(first, second)
+        message = (" mov r11, r0\n ldr r1, =FW_SIGNATURE\n mov r2, r10\n ldr r3, =(FW_MAIN_START-FW_ROM_BASE)\n"
+                   " blx start_message\n mov sp, r9\n bic r0, r11, #1\n")
+        self.assertEqual(second.count(message), 1)
+        first = re.sub(r" bic r0, r0, #1 /\*.*?\*/\n", " bic r0, r0, #1\n", first)
+        self.assertEqual(first, second.replace(message, " mov sp, r9\n bic r0, r0, #1\n"))
         self.assertTrue(first.startswith(" mrc p15, 0, r0, c0, c0, 5\n ands r0, r0, #15\n bne stage0_fail\n"))
         self.assertTrue(first.endswith(
             " ldr r0, =FW_ROM_BASE\n ldr r1, =FW_MAIN_START\n ldr r2, =FW_SECONDARY_SLOT\n mov r3, r8\n"
-            " blx canon_start_prepare\n mov sp, r9\n cmp r0, #0\n beq stage0_fail\n"
+            " blx canon_start_prepare\n mov sp, r9\n bic r0, r0, #1\n cmp r0, #0\n beq stage0_fail\n"
             " mov r1, r0\n ldr r0, =(FW_MAIN_START+1)\n str r0, [r1]\n dmb sy\n bx r0\n"))
 
     def test_the_search_runs_from_the_loaded_file(self):
         for script in (SRC / "handoff.ld", XPAN / "resident" / "handoff.ld"):
             text = script.read_text()
-            self.assertIn(".entry : { KEEP(*(.entry)) *(.entry_text) *(.entry_rodata) }", text)
+            self.assertIn(".entry : { KEEP(*(.entry)) *(.entry_text) *(.entry_rodata) ", text)
             for name in ("canon_start_prepare", "canon_start_known"):
                 self.assertIn(f"{name} >= ADDR(.entry) && {name} < _resident_load", text)
 

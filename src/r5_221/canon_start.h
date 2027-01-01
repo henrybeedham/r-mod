@@ -42,7 +42,9 @@ unsigned canon_start_find_prepare(const volatile unsigned short *loader, unsigne
 unsigned canon_start_load_camif(void (*prepare)(void), unsigned (*status)(void), unsigned polls);
 
 /* The decision: the slot for Canon's start address, or 0 when Canon must not be started. Everything has to be found
- * before load is called with the addresses of the two functions; word reads RAM. */
+ * before load is called with the addresses of the two functions; word reads RAM. CANON_START_LATE in the answer: the programs
+ * were not there in time. It is a note for start_message.c; handoff.S clears it before it uses the slot. */
+#define CANON_START_LATE 1u
 unsigned canon_start_decide(const struct canon_start_camera *camera, const struct canon_start_known *known,
                             unsigned (*word)(unsigned address), unsigned (*load)(unsigned prepare, unsigned status));
 

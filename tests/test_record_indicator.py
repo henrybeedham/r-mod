@@ -1467,7 +1467,8 @@ DEFAULT_OFF_MOCK_IMAGE_SHA256 = "d947aeb135c56d02c169d967bb363bc3c48a7fbdfc6b49a
 # final link adds --no-fix-cortex-a8 (Cortex-A9; the A8 workaround would put a jump after the page tables). The mock image
 # is unchanged; a real linked image can differ from the one before version 150 because of that link flag.
 # Updated for the way back to Canon on another firmware: canon_start.c is compiled and linked, handoff.ld places it.
-DEFAULT_OFF_MOCK_DIGEST = "55c716f8e201ee0f002f9d5c5896927c0d17beafab83cf8e1a280b406ba917b7"
+# Updated for the text on the screen on another firmware: start_message.c is compiled and linked, handoff.ld places it.
+DEFAULT_OFF_MOCK_DIGEST = "ad6fe6cec0f89450a389e13787d4b116456ca5781d28e193f286b7a2f2002f42"
 # Outputs that carry the source digest (every tracked input change moves it) or
 # temporary host paths; everything else must be byte-identical.
 DIGEST_OR_PATH_OUTPUTS = {"build.json", "build.log", "source-manifest.json", "observer-source.h",

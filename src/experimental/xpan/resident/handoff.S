@@ -46,6 +46,7 @@ check_image:
  subs r1, r1, #1
  bne 2b
  ldr r3, =FW_SIGNATURE
+ mov r10, r2 /* for the message */
  cmp r2, r3
  /* R Mod cannot start on this camera: go back to Canon instead of waiting for ever. */
  bne canon_start
@@ -129,7 +130,16 @@ canon_start:
  ldr r2, =FW_SECONDARY_SLOT
  mov r3, r8
  blx canon_start_prepare
+ /* Say on the screen why the mod does not start, for some seconds: start_message(way, wanted sum, found sum, length of the boot
+  * loader). Whether Canon starts is decided already. r11 keeps the slot over the call. Its bit 0 is CANON_START_LATE, a note for
+  * the message only, and is cleared behind it: with the bit, the address would be written to the wrong place. */
+ mov r11, r0
+ ldr r1, =FW_SIGNATURE
+ mov r2, r10
+ ldr r3, =(FW_MAIN_START-FW_ROM_BASE)
+ blx start_message
  mov sp, r9
+ bic r0, r11, #1
  /* 0: the boot loader is not known well enough. Canon's program would then lack its start address for the second core or the
   * CamIF programs, and could leave lens and sensor hardware half started. */
  cmp r0, #0

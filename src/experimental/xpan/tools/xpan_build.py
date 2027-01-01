@@ -250,6 +250,7 @@ def _tracked_input_paths() -> list[Path]:
     paths.extend(
         R5_221_SRC_DIR / n
         for n in ("observer.h", "observer.S", "sound_boot.h", "sound_boot.c", "canon_start.h", "canon_start.c",
+                  "start_message.h", "start_message.c",
                   "sound_worker.h", "footer.S")
     )
     paths.extend(
@@ -776,6 +777,7 @@ def build_xpan_image(
         (XPAN_RESIDENT_DIR / "sound_worker.c", "sound_worker.o"),
         (R5_221_SRC_DIR / "sound_boot.c", "sound_boot.o"),
         (R5_221_SRC_DIR / "canon_start.c", "canon_start.o"),
+        (R5_221_SRC_DIR / "start_message.c", "start_message.o"),
         (XPAN_RESIDENT_DIR / "boot_mmu.c", "boot_mmu.o"),
         *((XPAN_SRC_DIR / f"{name}.c", f"{name}.o") for name in resident_modules),
         (out / "sound-worker-bindings.c", "sound-worker-bindings.o"),
