@@ -217,6 +217,23 @@ class WindowsCard(unittest.TestCase):
         self.assertEqual((bytes(self.disk), list(self.home.iterdir())), (self.clean, []))
 
 
+class SetupScripts(unittest.TestCase):
+    def test_both_camera_steps_make_a_firmware_copy(self):
+        """do() waits for a new gang1NN.bin after each of them."""
+        for task in ("dump", "enable_bootdisk"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp) / "card"
+                (root / "DCIM").mkdir(parents=True)
+                done = []
+                cards = types.SimpleNamespace(look=lambda *a: None, mark=lambda *a: done.append(a))
+                with mock.patch.object(mod_card.cbasic.shutil, "disk_usage", lambda p: types.SimpleNamespace(free=10**10, total=10**10)):
+                    mod_card.Guide(Path(tmp) / "home", {"version": 1}, cards).stage(root, str(root), task)
+                script = (root / "extend.m").read_bytes()
+                self.assertIn(b"SaveAllRomImageToFile()", script)
+                self.assertEqual(b"EnableBootDisk()" in script, task == "enable_bootdisk")
+                self.assertEqual(len(done), 1)
+
+
 class PowerShell(unittest.TestCase):
     def test_full_path_only(self):
         for name in ("mod_card.py", "mod_card_write.py", "cardprep/devices.py"):

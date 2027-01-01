@@ -145,7 +145,7 @@ The program holds no Canon code: it makes the mod with the firmware copy your ow
 ## Before you start
 
 - **It can freeze the camera, show an error or lose files on the card.** Use a spare card and back up your photos. If it freezes, take out the battery and the card, then start without the card.
-- **One step is permanent.** BootDisk has to be turned on once, and stays on, also after you format or remove the card.
+- **One step stays on inside the camera.** BootDisk has to be turned on once, and stays on, also after you format or remove the card. R Mod Assistant has a way to turn it off again, which nobody has tried on a camera yet.
 - **To go back to normal,** turn the camera off, take the card out and turn it on again.
 - **Pre-continuous shooting uses the battery faster, and long 8K RAW gets hot.** Canon's heat protection is not changed.
 - **How much is tested:** the focus stacking was tried on two R5 bodies. The new features since version 60 were tried on one, the autofocus partly on pictures on a screen.
@@ -161,6 +161,6 @@ Made by [RBcustom](https://github.com/RBcustom) together with Claude, Anthropic'
 
 The mod is free and stays free. If it helped you get a shot, you can [buy me a coffee](https://buymeacoffee.com/rbcustom).
 
-## License
+## License and credits
 
-[GPL-2.0-or-later](LICENSE), without any warranty. See also the [third-party notices](THIRD_PARTY_NOTICES.md). Not made, supported or approved by Canon.
+[GPL-2.0-or-later](LICENSE), without any warranty. The firmware check and `BOOTFLAG.TXT` result of the BootDisk scripts are adapted from [`simoneluconi/magiclantern-eosr`](https://github.com/simoneluconi/magiclantern-eosr) (GPL-2.0) and [`lclevy/cbasic_examples`](https://github.com/lclevy/cbasic_examples). See also the [third-party notices](THIRD_PARTY_NOTICES.md). Not made, supported or approved by Canon.
