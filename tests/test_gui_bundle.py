@@ -164,9 +164,16 @@ class PackagingTests(unittest.TestCase):
         self.assertIn("--self-test", text)
         for needle in ("windows-latest", "macos-latest", "macos-15-intel", "*.zip", "*.dmg", "SHA256SUMS.txt"):
             self.assertIn(needle, text)
-        pinned = (ROOT / "packaging" / "requirements.txt").read_text().split()
-        self.assertEqual(len(pinned), 1)
-        self.assertRegex(pinned[0], r"^pyinstaller==\d+\.\d+\.\d+$")
+        pinned = (ROOT / "packaging" / "requirements.txt").read_text()
+        packages = [line for line in pinned.splitlines() if line and line[0] not in "# "]
+        self.assertRegex(packages[0], r"^pyinstaller==\d+\.\d+\.\d+ ")
+        for block in pinned.split("\n", 1)[1].replace("\\\n", "").splitlines():
+            self.assertRegex(block, r"^[a-z0-9-]+==[0-9.]+ .*--hash=sha256:[0-9a-f]{64}")
+        self.assertIn("--require-hashes", text)
+        for path in (ROOT / ".github" / "workflows").glob("*.yml"):
+            for line in path.read_text().splitlines():
+                if "uses:" in line:
+                    self.assertRegex(line, r"@[0-9a-f]{40} # v\d+$", path.name)
 
     def test_package_names_and_bundled_tree_locations(self):
         build_app = load_build_app()

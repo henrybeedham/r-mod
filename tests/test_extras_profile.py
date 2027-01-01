@@ -126,7 +126,7 @@ class HookInventory(unittest.TestCase):
                 self.assertNotIn(name, targets)
             self.assertEqual(record["pages"], [0xE0100000, 0xE02A7000, 0xE07C6000])
             self.assertFalse(record["xpan_crop"])
-            self.assertEqual(record["capacity"], {"pages": 96, "tables": 15, "patches": 136})
+            self.assertEqual(record["capacity"], {"pages": 112, "tables": 15, "patches": 156})
 
 
 class CropSymbols(unittest.TestCase):

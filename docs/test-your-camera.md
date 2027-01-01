@@ -9,8 +9,8 @@ This guide is for owners of **any EOS R camera other than the original EOS R5**,
 Why are there no mods yet? The mods change exact places inside the R5's firmware. Your camera has different firmware, so it needs its own version. The two camera steps (copying the firmware and turning on BootDisk) are untested on your camera:
 
 - **Copy camera firmware** runs Canon's named `SaveAllRomImageToFile()` script (read-only on the camera) and saves any returned copy (`1 MiB` to `256 MiB`) marked **not checked**.
-- **Enable card startup (BootDisk)** runs Canon's named `EnableBootDisk()` script. It is a permanent camera setting, turning it off is untested, and the app cannot verify whether it worked on your camera (it only compares the returned copy against your earlier copy and records the result as unverified).
-- You can press **Skip this step** on either step and still send a report without running anything on your camera.
+- **Enable card startup (BootDisk)** is not offered on your camera. It runs Canon's `EnableBootDisk()`, which writes a permanent setting inside the camera, and turning it off is untested, so the app shows *This step isn’t ready for your camera yet.* instead.
+- You can press **Skip this step** on the firmware copy and still send a report without running anything on your camera.
 
 > [!CAUTION]
 > Never put an EOS R5 mod (`autoexec.bin`) in another camera, and don't change your camera's firmware for this.
@@ -45,7 +45,7 @@ Press **Start setup**.
 ## 3. Try or skip the camera steps
 
 - **Copy camera firmware**: optionally prepare a FAT32 SDHC card (32 GB or smaller), run it in your camera, and import the copy (saved as *not checked*), or press **Skip this step**.
-- **Enable card startup**: optionally test the permanent BootDisk step (the app saves the returned copy and compares bytes against Step 2, without claiming it verified BootDisk), or press **Skip this step**.
+- **Enable card startup**: shows *This step isn’t ready for your camera yet.*; press **Continue**.
 - **Choose your mods**: shows what exists for the R5 (none can be ticked); press **Continue**.
 
 ## 4. Send your report

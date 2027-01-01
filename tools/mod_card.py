@@ -1,8 +1,8 @@
-"""R5 mod card: puts the mod on SD cards for an EOS R5 (firmware 2.2.1), gets new versions from GitHub, and sets up a camera (Windows).
+"""R5 mod card: puts the mod on SD cards for an EOS R5 (firmware 2.2.1), gets new versions from GitHub, and sets up a camera (Windows and Mac).
 
 No Canon code is in the program: recipe.json (tools/make_mod_card.py) holds our own bytes, and says which pieces to take
 from the firmware copy the camera makes of itself. The result must have the exact hash of the tested build.
-Card writing: mod_card_write.py. Camera scripts and the BootDisk check: cardprep/cbasic.py.
+Card writing: mod_card_write.py, on a Mac mod_card_mac.py. Camera scripts and the BootDisk check: cardprep/cbasic.py.
 """
 import base64
 import ctypes
@@ -19,16 +19,23 @@ from pathlib import Path
 import mod_card_online as online
 import mod_card_write as boot
 import subject_files
-from cardprep import cbasic
+from cardprep import cbasic, devices
 
 HOME = Path.home() / "R5 focus stacking"
 RECIPE = Path(getattr(sys, "_MEIPASS", boot.ROOT / "build" / "mod-card")) / "recipe.json"
 BASE = 0xE0000000
+MAC = sys.platform == "darwin"
+FONT, SMALL, BIG = ("Helvetica Neue", 14, 20) if MAC else ("Segoe UI", 11, 17)
 PROGRAM = 2  # an update that needs a newer program than this has a higher "needs"
 
 
 class Problem(Exception):
     """Something the person can fix; the text says how."""
+
+
+def top(card):
+    """The card's folder, from a drive letter, or on a Mac (and in the tests) the folder itself."""
+    return Path(f"{card}:/") if len(card) == 1 else Path(card)
 
 
 def check_firmware(rom, recipe):
@@ -57,8 +64,8 @@ def put_together(camera, recipe):
 class Guide:
     """The steps without the window. do() runs the current step and moves on, or raises Problem."""
 
-    def __init__(self, home=HOME, recipe=None, cards=boot):
-        self.home, self.cards = home, cards
+    def __init__(self, home=HOME, recipe=None, cards=None):
+        self.home, self.cards = home, cards or CARDS
         self.recipe = recipe or json.loads(RECIPE.read_text())
         self.firmware = home / "camera-firmware.bin"
         self.file = home / "progress.json"
@@ -96,7 +103,7 @@ class Guide:
                       "PLAY, then SET once, then wait until the card light has been off for a minute.")
 
     def do(self, letter):
-        root = Path(f"{letter}:/") if len(letter) == 1 else Path(letter)  # a folder in the tests
+        root = top(letter)
         step = self.step
         if step == "start":
             self.go("script")
@@ -134,9 +141,21 @@ class Guide:
         try:
             files = subject_files.make(Path(update).read_bytes(), subject_files.parse_key(key))
             subject_files.put(self.home / "subject files", files)
-            (self.home / "key.txt").write_text(key.strip())  # it opened the file: no need to type it again
+            self.keep_key(key.strip())  # it opened the file: no need to type it again
         except subject_files.SubjectError as e:
             raise Problem(str(e))
+
+    def keep_key(self, key):
+        """In a file that only this user of the computer can read (on Windows the user's folder sees to that)."""
+        path = self.home / "key.txt"
+        path.unlink(missing_ok=True)
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+            f.write(key)
+
+    def undo(self, letter):
+        """Take our markers off the card again, with the backup made before. Returns False if they are not on it."""
+        backups = self.home / "card-backups"
+        return bool(self.cards.mark(letter, boot.plan_undo(backups), backups))
 
     def key(self):
         """What the person filled in last time, on this computer only."""
@@ -185,7 +204,7 @@ class ModOnly(Guide):
         return pieces and put_together(b"".join(old[a:a + n] for a, n in pieces), self.recipe)
 
     def do(self, letter):
-        root = f"{letter}:/" if len(letter) == 1 else letter
+        root = top(letter)
         image = self.from_card(root)
         if image:
             self.subjects_to(root)
@@ -284,7 +303,7 @@ def removable():
 
 
 def eject(letter):
-    subprocess.run(["powershell", "-NoProfile", "-Command",
+    subprocess.run([devices.powershell(), "-NoProfile", "-Command",
                     f"(New-Object -ComObject Shell.Application).Namespace(17).ParseName('{letter}:').InvokeVerb('Eject'); Start-Sleep 4"],
                    creationflags=boot.QUIET, timeout=60)
     return not os.path.exists(f"{letter}:\\")
@@ -292,11 +311,24 @@ def eject(letter):
 
 def describe(letter):
     try:
-        size = cbasic.shutil.disk_usage(f"{letter}:\\").total / 1e9
-        photos = sum(p.suffix.lower() in (".cr3", ".jpg", ".hif", ".mp4", ".crm") for p in Path(f"{letter}:/DCIM").rglob("*"))
+        size = cbasic.shutil.disk_usage(top(letter)).total / 1e9
+        photos = sum(p.suffix.lower() in (".cr3", ".jpg", ".hif", ".mp4", ".crm") for p in (top(letter) / "DCIM").rglob("*"))
     except OSError:
-        return f"{letter}:  (can't be read)"
-    return f"{letter}:  {size:.0f} GB, {photos} photos and videos"
+        return f"{top(letter).name or letter}:  (can't be read)"
+    return f"{top(letter).name or letter}:  {size:.0f} GB, {photos} photos and videos"
+
+
+def doubt(letter):
+    """A USB stick can look just like a card in a USB reader, so say it when the camera's own folder is missing."""
+    return "" if (top(letter) / "DCIM").is_dir() else ("\n\nThere is no DCIM folder on it, so it may not be a card from a camera. "
+                                                       "Make sure this is not a USB stick or another drive.")
+
+
+CARDS = boot
+if MAC:
+    import mod_card_mac
+    CARDS = mod_card_mac.Cards()
+    removable, eject = CARDS.removable, CARDS.eject
 
 
 class Window:
@@ -307,12 +339,13 @@ class Window:
         self.only = isinstance(guide, ModOnly)
         self.root = root = tk.Tk()
         self.then = None  # the window to open after this one
+        self.why = ""
         root.title("R5 mod card")
         root.minsize(760, 620)
-        ttk.Style().configure(".", font=("Segoe UI", 11))
+        ttk.Style().configure(".", font=(FONT, SMALL))
         frame = ttk.Frame(root, padding=24)
         frame.pack(fill="both", expand=True)
-        self.title = ttk.Label(frame, font=("Segoe UI", 17, "bold"))
+        self.title = ttk.Label(frame, font=(FONT, BIG, "bold"))
         if self.only:
             line = ttk.Frame(frame)
             line.pack(fill="x", pady=(0, 16))
@@ -326,7 +359,7 @@ class Window:
         self.text.pack(anchor="w", fill="x")
         self.status = ttk.Label(frame, wraplength=700, justify="left")
         self.status.pack(anchor="w", pady=12)
-        self.found = ttk.Label(frame, wraplength=700, justify="left", font=("Segoe UI", 11, "bold"))
+        self.found = ttk.Label(frame, wraplength=700, justify="left", font=(FONT, SMALL, "bold"))
         self.found.pack(anchor="w")
         row = ttk.Frame(frame)
         row.pack(side="bottom", fill="x")
@@ -340,10 +373,12 @@ class Window:
         self.pick = ttk.Frame(frame)
         self.pick.pack(side="bottom", fill="x", pady=12)
         ttk.Label(self.pick, text="SD card:").pack(side="left")
-        self.choice = ttk.Combobox(self.pick, state="readonly", width=46, font=("Segoe UI", 11))
+        self.choice = ttk.Combobox(self.pick, state="readonly", width=46, font=(FONT, SMALL))
         self.choice.pack(side="left", padx=8)
         self.again = ttk.Button(self.pick, text="Look again", command=self.find)
         self.again.pack(side="left")
+        self.back_out = ttk.Button(self.pick, text="Undo card", command=self.press_undo)
+        self.back_out.pack(side="right")
         if self.only:
             source = ttk.Frame(frame)
             source.pack(side="bottom", fill="x")
@@ -405,7 +440,7 @@ class Window:
         self.previous["state"] = "disabled" if not self.only and self.guide.step == "start" else "normal"
         self.cards["state"] = "normal"
         self.previous["text"] = "Set up a camera for the first time" if self.only else "One step back"
-        self.next["state"] = self.again["state"] = "normal"
+        self.next["state"] = self.again["state"] = self.back_out["state"] = "normal"
         self.found["text"] = ""
         self.find()
 
@@ -414,6 +449,10 @@ class Window:
         self.choice["values"] = [describe(c) for c in self.letters]
         # One card: chosen. More than one: the person must choose.
         self.choice.set(self.choice["values"][0] if len(self.letters) == 1 else "")
+        why = "" if self.letters else getattr(CARDS, "why", "")  # a Mac says why it does not offer a card
+        if self.guide.step not in ("start", "done") and self.status["text"] in ("", self.why):
+            self.status["text"] = why
+        self.why = why
         if self.only and self.guide.step == "mod":
             self.look_at_card()
 
@@ -422,7 +461,7 @@ class Window:
         self.kind, text, button = None, "Put the SD card in and press Look again, or choose it.", "Choose a card first"
         if self.choice.current() >= 0:
             try:
-                self.kind, version = self.guide.on_card(f"{self.letters[self.choice.current()]}:/")
+                self.kind, version = self.guide.on_card(top(self.letters[self.choice.current()]))
                 text, button = (x.format(v=self.guide.recipe["version"], c=version) for x in FOUND[self.kind])
             except OSError:
                 text = "This card can't be read. Take it out, put it back in and press Look again."
@@ -451,7 +490,7 @@ class Window:
         from tkinter import filedialog, simpledialog
         if self.busy:
             return
-        update = filedialog.askopenfilename(title="Your own R6 Mark III update file, version 1.1.2 (R6311200.FIR)", filetypes=[("Canon update file", "*.fir"), ("All files", "*.*")])
+        update = filedialog.askopenfilename(title="Your own R6 Mark III update file, version 1.1.2 (R6311200.FIR)", filetypes=[("Canon update file", ("*.fir", "*.FIR")), ("All files", "*.*")])
         key = update and simpledialog.askstring("Key", "The key that opens Canon's update file: 32 characters, 0-9 and a-f.\nIt is not in this program. Yours is kept on this computer only.", initialvalue=self.guide.key(), parent=self.root)
         if not key:
             return
@@ -486,7 +525,7 @@ class Window:
                 self.status["text"] = "Choose the SD card first. If it is not in the list, put it in and press Look again."
                 return
             letter = self.letters[self.choice.current()]
-            if not os.path.exists(f"{letter}:\\"):
+            if not top(letter).exists():
                 return self.show("That card is no longer there. Put it back in.")
         if step == "enable" and not self.box.askyesno(
                 "Permanent setting", "The camera step after this switches on a setting that stays on for good. Continue?",
@@ -499,22 +538,40 @@ class Window:
                 self.status["text"] = "The card has changed. Look at the button again before you press it."
                 return
         what = self.next["text"] + "?" if self.only else "Write to this card?"
-        if step in ("script", "mod") and not self.box.askyesno("Right card?", f"{what}\n\n{self.choice.get()}", default="no"):
+        if step in ("script", "mod") and not self.box.askyesno("Right card?", f"{what}\n\n{self.choice.get()}{doubt(letter)}", default="no"):
             return
+        self.start(step, letter)
+
+    def press_undo(self):
+        """Make the chosen card an ordinary card again."""
+        if self.choice.current() < 0:
+            self.status["text"] = "Choose the SD card first."
+            return
+        letter = self.letters[self.choice.current()]
+        if self.box.askyesno("Undo card", "Take the start markers off this card? The camera then no longer starts the mod from it. "
+                             f"Photos and other files stay.\n\n{self.choice.get()}", default="no"):
+            self.start("undo", letter)
+
+    def start(self, step, letter):
         self.busy = True
-        for b in (self.next, self.previous, self.cards, self.again, *([self.browse] if self.only else [])):
+        for b in (self.next, self.previous, self.cards, self.again, self.back_out, *([self.browse] if self.only else [])):
             b["state"] = "disabled"
-        self.status["text"] = "Working. This can take a minute. Do not take the card out."
+        self.status["text"] = "Working. This can take a minute. Do not take the card out." + (
+            " Your Mac asks for your password, because the program writes to the card directly." if MAC and step not in ("start", "copy", "enabled") else "")
         threading.Thread(target=self.work, args=(step, letter), daemon=True).start()
         self.root.after(200, self.poll)
 
     def work(self, step, letter):
         try:
-            self.guide.do(letter)
-            message = ""
+            if step == "undo":
+                message = ("The start markers are off the card, and that was checked. Eject it before you take it out." if self.guide.undo(letter) else
+                           "This card has no start markers. Nothing was changed.")
+            else:
+                self.guide.do(letter)
+                message = ""
             if step in ("script", "enable", "mod"):
                 message = ("Done. You can take the card out now." if eject(letter) else
-                           "Done. Now eject the card in Windows Explorer before you take it out.")
+                           f"Done. Now eject the card in {'Finder' if MAC else 'Windows Explorer'} before you take it out.")
         except (Exception, SystemExit) as e:
             message = "That did not work.\n" + str(e)
             if not isinstance(e, (Problem, SystemExit, cbasic.CBasicError, boot.layout.CardPrepError)):
@@ -531,7 +588,22 @@ class Window:
         self.show(self.results.get())
 
 
-if __name__ == "__main__":
+def self_test():
+    """For the packed program: everything that can be missing in it, without a card."""
+    recipe = json.loads(RECIPE.read_text())
+    assert subject_files.aes_blocks(bytes(range(16)), bytes.fromhex("00112233445566778899aabbccddeeff")).hex() == "69c4e0d86a7b0430d8cdb78070b4c55a"
+    assert online.opened(online.download())["version"] >= 150
+    Window.check = lambda window: None  # the update was looked at just now
+    for kind in (ModOnly, Guide):
+        window = Window(kind(HOME / "no such folder", recipe), online.Updates(HOME / "no such folder", recipe))
+        window.root.update()
+        window.root.destroy()
+    print("self-test ok, version", recipe["version"], "cards:", removable(), getattr(CARDS, "why", ""))
+
+
+if __name__ == "__main__" and "--self-test" in sys.argv:
+    self_test()
+elif __name__ == "__main__":
     news, kind = online.Updates(HOME, json.loads(RECIPE.read_text())), ModOnly
     while kind:
         window = Window(kind(recipe=news.recipe), news)

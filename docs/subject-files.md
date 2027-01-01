@@ -15,7 +15,7 @@ Check for yourself whether Canon's terms and the law where you live allow this.
 
 ## With the program
 
-Open *R5 mod card*, press **Add** next to *Extra subjects from the R6 Mark III*, choose the update file and fill in the key. The ten files are made and checked, and go on the card together with the mod. Your key is kept on your own computer (`key.txt` in the folder *R5 focus stacking* in your user folder), so you fill it in once. Nothing is sent anywhere.
+Open *R5 mod card*, press **Add** next to *Extra subjects from the R6 Mark III*, choose the update file and fill in the key. The ten files are made and checked, and go on the card together with the mod. Your key is kept on your own computer (`key.txt` in the folder *R5 focus stacking* in your user folder, readable only by your own account), so you fill it in once. Nothing is sent anywhere.
 
 ## With Python
 

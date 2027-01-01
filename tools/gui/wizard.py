@@ -76,7 +76,9 @@ FIRMWARE_MAX = 20
 # False, test mode shows a "not ready for your camera yet" page instead of the step. When True, the
 # step runs in untested mode (ROM saved as not checked; BootDisk never uses R5's fixed BootInfo offset
 # and records an unverified result), behind the honest consent warning, and can always be skipped.
-OTHER_CAMERA_READY = {ROM: True, BOOTDISK: True}
+# BootDisk stays closed on untested cameras: it writes a permanent flag inside the camera, and turning it off
+# again is hardware-untested, so a camera nobody has tried it on should not be offered it.
+OTHER_CAMERA_READY = {ROM: True, BOOTDISK: False}
 
 
 def open_setup_steps() -> tuple[str, ...]:
