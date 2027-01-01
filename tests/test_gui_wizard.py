@@ -91,7 +91,12 @@ class Gating(Base):
         self.assertIn("Choose your camera", self.w.next_blockers()[0])
         self.w.set_camera_confirmed(True)
         self.walk(wz.CAMERA)
-        self.assertFalse(self.w.next())  # no ROM yet
+        self.assertEqual(self.w.status(wz.ROM).status, wz.SKIPPED, "only focus bracketing needs a firmware copy")
+        self.a.set_profile("extras")
+        self.a.set_option("focus_bracket", "mechanical")
+        self.assertEqual(self.w.next_blockers(), ["Focus bracketing needs your firmware copy."])
+        self.a.set_profile("xpan-crop")
+        self.a.set_option("focus_bracket", "off")
         self.rom_ok(False, "firmware signature mismatch")
         self.assertIn("refused", self.w.next_blockers()[0])
         self.rom_ok()
@@ -211,11 +216,11 @@ class Gating(Base):
         w_incomplete.load()
         self.assertEqual(w_incomplete.saved.bootdisk, "unknown")
 
-    def test_bootdisk_confirmed_via_bootflag_without_step_2_rom_keeps_build_strict(self):
+    def test_bootdisk_confirmed_via_bootflag_and_a_build_without_step_2(self):
         # User can go straight to Step 3 (BootDisk) without Step 2 (ROM), confirm via BOOTFLAG.TXT,
-        # and also turn it off again — while normal R Mod builds still strictly require a verified ROM.
+        # and also turn it off again. Only focus bracketing then still asks for a firmware copy.
         self.w.set_camera("EOS R5", "2.2.1")
-        self.assertEqual(self.w.status(wz.ROM).status, wz.NEEDS_ACTION)
+        self.assertEqual(self.w.status(wz.ROM).status, wz.SKIPPED)
         self.assertTrue(self.w.can_goto(wz.BOOTDISK))
         self.assertTrue(self.w.goto(wz.BOOTDISK))
 
@@ -223,9 +228,14 @@ class Gating(Base):
         self.w.set_bootdisk("verified", rom_path=bf_en, rom_sha256="11" * 32, evidence="bootflag")
         self.assertEqual(self.w.status(wz.BOOTDISK).status, wz.DONE)
         self.assertIn("BOOTFLAG.TXT readback", self.w.status(wz.BOOTDISK).message)
-        self.assertEqual(self.w.status(wz.ROM).status, wz.NEEDS_ACTION)
+        self.assertEqual(self.w.one_time_done(), [], "the short path needs no firmware copy")
+        self.w.confirm_features()
+        self.assertEqual(self.w.status(wz.BUILD).status, wz.NEEDS_ACTION, "only the compiler is missing")
+        self.a.set_profile("extras")
+        self.a.set_option("focus_bracket", "mechanical")
         self.assertEqual(self.w.status(wz.BUILD).status, wz.BLOCKED)
-        self.assertTrue(any("ROM" in b for b in self.a.blockers()))
+        self.assertIn(wz.STEP_BY_ID[wz.ROM].title, self.w.one_time_done())
+        self.assertIn("Focus bracketing needs your firmware copy.", self.a.blockers())
 
         # Resume re-checks saved BOOTFLAG.TXT evidence.
         w_ok = wz.Wizard(AssistantState(), state_file=self.file)

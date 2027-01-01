@@ -178,6 +178,10 @@ class AssistantState:
             return Check(key=key)
         return check
 
+    def needs_rom(self) -> bool:
+        """Whether this selection is made from the camera's firmware copy; anything else builds without one (tools/no_dump.py)."""
+        return self.options.get("focus_bracket", "off") != "off"
+
     def rom_check(self) -> Check:
         return self._current(self.rom, self.rom_key())
 
@@ -283,7 +287,8 @@ class AssistantState:
             reasons.append("A build is already running.")
         rom = self.rom_check()
         if self.rom_path is None:
-            reasons.append("Pick your ROM dump.")
+            if self.needs_rom():
+                reasons.append("Focus bracketing needs your firmware copy.")
         elif rom.status != OK:
             reasons.append({CHECKING: "The ROM is being checked.", FAILED: message(
                 "The ROM was refused: {reason}",
@@ -324,7 +329,7 @@ class AssistantState:
         """tools/build.py arguments for the current selection. Only valid when blockers() is empty."""
         if self.blockers():
             raise ValueError("selection is not ready to build")
-        argv = ["--profile", self.profile, "--rom", str(self.rom_path)]
+        argv = ["--profile", self.profile, *(["--rom", str(self.rom_path)] if self.rom_path is not None else [])]
         for input_id, spec in self.manifest.inputs.items():
             if self.input_policy(input_id) == "required":
                 argv += [spec.flag, str(self.input_paths[input_id])]

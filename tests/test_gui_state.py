@@ -160,7 +160,7 @@ class StateTests(unittest.TestCase):
         s = state.AssistantState()
         s.set_output_dir(None)
         text = " ".join(s.blockers())
-        for needle in ("ROM", "Startup sound", "Shutter sound", "toolchain", "output folder"):
+        for needle in ("Startup sound", "Shutter sound", "toolchain", "output folder"):
             self.assertIn(needle, text)
         with self.assertRaises(ValueError):
             s.build_argv()
@@ -175,6 +175,19 @@ class StateTests(unittest.TestCase):
         self.assertTrue(any("already exists" in b for b in s.blockers()))
         s.building = True
         self.assertIn("A build is already running.", s.blockers())
+
+    def test_only_focus_bracketing_needs_a_firmware_copy(self):
+        s = state.AssistantState()
+        ready(s, self.tmp)
+        self.assertIn("--rom", s.build_argv())
+        s.set_rom(None)
+        self.assertEqual(s.blockers(), [])
+        self.assertNotIn("--rom", s.build_argv())
+        s.set_profile("extras")
+        s.set_option("shutter_count", "total")
+        self.assertEqual(s.blockers(), [])
+        s.set_option("focus_bracket", "mechanical")
+        self.assertEqual(s.blockers(), ["Focus bracketing needs your firmware copy."])
 
     def test_unchecked_rom_invalidates_when_switching_mode_and_cannot_build(self):
         s = state.AssistantState()
@@ -415,7 +428,7 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(s.heap_floor, 524304)
             self.assertEqual(s.heap_margin, 907256 - 524304)
             self.assertEqual(s.options, {"record_indicator": "ding", "record_stop_indicator": "dong", "screenshot": "off",
-                                         "shutter_count": "off", "crop_ratio": "off"})  # a build from before the options
+                                         "shutter_count": "off", "crop_ratio": "off", "focus_bracket": "off"})  # a build from before the options
             self.assertIn("382,952", runner.memory_line(s))
             path = runner.write_contents(s, features.load())
             text = path.read_text()
@@ -424,6 +437,9 @@ class RunnerTests(unittest.TestCase):
                 self.assertIn(needle, text)
             with self.assertRaises(FileExistsError):
                 runner.write_contents(s, features.load())
+            record["caller_input_hashes"]["rom"] = None
+            (out / "build.json").write_text(json.dumps(record))
+            self.assertIn("Built without a firmware copy", runner.contents_text(runner.summarize(out), features.load()))
             (out / "autoexec.bin").write_bytes(b"\x02" * 64)
             self.assertFalse(runner.summarize(out).sha256_matches_build_json)
 
