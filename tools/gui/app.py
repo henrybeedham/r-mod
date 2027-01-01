@@ -1805,12 +1805,13 @@ class App:
         self.rom_var = self.tk.StringVar()
         self._field(file, "Local firmware file", self.rom_var, [("Choose a different file…", self._pick_rom)])
         self.rom_status = StatusLine(self, file)
+        self.rom_forget_button = self._button(self._buttons(file), "Build without this copy", self._forget_rom)
         for page in (camera, returned, file):
             self._button(self._buttons(page, pady=(S, 0)), "Back to firmware copy options",
                          lambda: self._rom_page("prepare"))
         self._aside_note(ROM, "Only turning BootDisk on or off?",
                          "You don’t need a firmware copy just for BootDisk: go straight to Step 3 (Enable card "
-                         "startup) in the sidebar. Building R Mod still needs a verified firmware copy.")
+                         "startup) in the sidebar. Only focus bracketing is built from a firmware copy.")
         self.rom_cbasic_busy = Busy(self, tab)
         self.rom_guide_status = Callout(self, tab)
 
@@ -3181,6 +3182,13 @@ class App:
         self._background(work, done)
 
     # -- actions --------------------------------------------------------------
+
+    def _forget_rom(self):
+        """Leaves the copy on the disk; the build no longer uses it."""
+        self.state.set_rom(None)
+        self._rom_page("prepare")
+        self.wizard.save()
+        self.refresh()
 
     def _pick_rom(self):
         if self._card_busy():

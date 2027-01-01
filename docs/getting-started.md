@@ -18,11 +18,11 @@ Three separate things must all be true before the camera runs this mod:
 | --- | --- | --- | --- |
 | **BootDisk setting** | Inside the camera | Tells the camera to look for a program on the card at power-on. A stock R5 ignores the card. | Once per camera; it stays on |
 | **Boot markers** | The SD card's boot sector | Two short markers (`EOS_DEVELOP`, `BOOTDISK`) that say "this card has a program to run". | Once per card. **Formatting the card usually removes them** |
-| **`autoexec.bin`** | A file at the card root | The mod itself, which you build from your own camera's ROM. | Every time you change features or update |
+| **`autoexec.bin`** | A file at the card root | The mod itself, which you build on your computer. | Every time you change features or update |
 
 **Why there is no download:** the build uses small parts of Canon's own firmware, read from *your* camera's ROM dump. Those parts can't legally be redistributed, so everyone builds their own copy locally. That also protects you: the builder refuses any ROM that isn't an exact EOS R5 firmware `2.2.1` image.
 
-**Building without the ROM dump (command line only):** `tools/build.py` can build every profile without `--rom`. The image then holds nothing from Canon's firmware. The camera checks its own firmware at each start, copies the small parts it needs from itself, and starts normally without the mod if anything differs. This is new. An emulator with a real ROM showed the same result as a build with the dump, and one XPan image built this way ran on an EOS R5 on 28 December 2026. Details: [usage.md](usage.md#2-firmware-guard--provenance). R Mod Assistant still asks for the dump.
+**Building without the ROM dump:** every profile can be built without it, except with focus bracketing, which is made from your firmware copy. Leave out `--rom`, or press **Continue** at that step in R Mod Assistant. The image then holds nothing from Canon's firmware. The camera checks its own firmware at each start, copies the small parts it needs from itself, and starts normally without the mod if anything differs. This is new. An emulator with a real ROM showed the same result as a build with the dump, and one XPan image built this way ran on an EOS R5 on 28 December 2026. Details: [usage.md](usage.md#2-firmware-guard--provenance).
 
 **So copying files alone is not enough.** A card from a friend won't work in a camera without BootDisk enabled, and an `autoexec.bin` on a card without boot markers is ignored.
 
