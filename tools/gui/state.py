@@ -24,6 +24,9 @@ from gui import bundle
 
 UNCHECKED, CHECKING, OK, FAILED = "unchecked", "checking", "ok", "failed"
 
+# Options that one build can't have at the same time (calm_edges.NOT_WITH_FOCUS_BRACKET of the builder).
+NOT_TOGETHER = {"focus_bracket": "calm_edges", "calm_edges": "focus_bracket"}
+
 
 @dataclass
 class Check:
@@ -116,6 +119,9 @@ class AssistantState:
         if not enabled and value != option.default:
             raise ValueError(reason)
         self.options[option_id] = value
+        other = NOT_TOGETHER.get(option_id)
+        if other and value != option.default:  # the builder refuses both: the last choice stays
+            self.options[other] = self.manifest.options[other].default
 
     def input_policy(self, input_id: str) -> str:
         return dict(self.manifest.profiles[self.profile].inputs)[input_id]
@@ -177,6 +183,10 @@ class AssistantState:
         if check.key != key:
             return Check(key=key)
         return check
+
+    def needs_rom(self) -> bool:
+        """Whether this selection is made from the camera's firmware copy; anything else builds without one (tools/no_dump.py)."""
+        return self.options.get("focus_bracket", "off") != "off"
 
     def rom_check(self) -> Check:
         return self._current(self.rom, self.rom_key())
@@ -283,7 +293,8 @@ class AssistantState:
             reasons.append("A build is already running.")
         rom = self.rom_check()
         if self.rom_path is None:
-            reasons.append("Pick your ROM dump.")
+            if self.needs_rom():
+                reasons.append("Focus bracketing needs your firmware copy.")
         elif rom.status != OK:
             reasons.append({CHECKING: "The ROM is being checked.", FAILED: message(
                 "The ROM was refused: {reason}",
@@ -324,7 +335,7 @@ class AssistantState:
         """tools/build.py arguments for the current selection. Only valid when blockers() is empty."""
         if self.blockers():
             raise ValueError("selection is not ready to build")
-        argv = ["--profile", self.profile, "--rom", str(self.rom_path)]
+        argv = ["--profile", self.profile, *(["--rom", str(self.rom_path)] if self.rom_path is not None else [])]
         for input_id, spec in self.manifest.inputs.items():
             if self.input_policy(input_id) == "required":
                 argv += [spec.flag, str(self.input_paths[input_id])]

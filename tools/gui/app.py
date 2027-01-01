@@ -42,7 +42,7 @@ from gui import bundle, card, checks, report as report_mod, runner, shots, theme
 import gui.wizard as wizard_mod
 import screenshots as screenshots_mod
 from gui.prep_state import EXPLAIN, PrepState
-from gui.state import CHECKING, FAILED, OK, AssistantState, default_output_dir
+from gui.state import CHECKING, FAILED, NOT_TOGETHER, OK, AssistantState, default_output_dir
 from gui.theme import BUSY, DANGER, INFO, NEUTRAL, SPACE, SUCCESS, WARNING
 from gui.wizard import (BLOCKED, BOOTDISK, BUILD, CAMERA, CAMERA_MODELS, CARD, CARD_BADGES, DONE,
                         FEATURES, FIRMWARE_MAX, GROUPS, GUIDE, CAMERA_CARD_CHECKLIST, NEEDS_ACTION, OTHER_MODEL,
@@ -163,11 +163,13 @@ OPTION_TEXT = {
                    "switch, or the trash button in the menu to change one. Needs XPan."),
     "focus_bracket": ("Focus bracketing with flash", "Focus bracketing with the mechanical shutter or 1st curtain, so a flash can fire, and more. "
                       "Not with XPan."),
+    "calm_edges": ("Calmer edges in movies", "Less wobble at the edges when you film in the hand with a wide lens. A fourth choice of "
+                   "Digital IS, beside Canon’s Off, On and Enhanced. Not with XPan or focus bracketing."),
 }
 OPTION_ORDER = ("crop_ratio", "screenshot", "record_indicator", "record_stop_indicator", "shutter_count",
-                "focus_bracket")
+                "focus_bracket", "calm_edges")
 CHOICE_TEXT = {"ding": "Ding", "chirp2": "Chirp", "2k150loud": "Beep", "dong": "Dong", "rate": "On",
-               "total": "Total", "both": "Total + mechanical", "mechanical": "On"}
+               "total": "Total", "both": "Total + mechanical", "mechanical": "On", "on": "On", "log": "On, with a test log"}
 STATUS_SHORT = {"private-lab-verified": "Tested", "hardware-untested": "Not tested yet",
                 "experimental": "Not tested yet"}
 
@@ -1805,12 +1807,13 @@ class App:
         self.rom_var = self.tk.StringVar()
         self._field(file, "Local firmware file", self.rom_var, [("Choose a different file…", self._pick_rom)])
         self.rom_status = StatusLine(self, file)
+        self.rom_forget_button = self._button(self._buttons(file), "Build without this copy", self._forget_rom)
         for page in (camera, returned, file):
             self._button(self._buttons(page, pady=(S, 0)), "Back to firmware copy options",
                          lambda: self._rom_page("prepare"))
         self._aside_note(ROM, "Only turning BootDisk on or off?",
                          "You don’t need a firmware copy just for BootDisk: go straight to Step 3 (Enable card "
-                         "startup) in the sidebar. Building R Mod still needs a verified firmware copy.")
+                         "startup) in the sidebar. Only focus bracketing is built from a firmware copy.")
         self.rom_cbasic_busy = Busy(self, tab)
         self.rom_guide_status = Callout(self, tab)
 
@@ -1955,6 +1958,7 @@ class App:
         xpan, _custom, extras = self._current_ticks()
         if on:
             extras[option_id] = self._preferred_choice(option_id)
+            extras.pop(NOT_TOGETHER.get(option_id), None)
             profiles = self.state.manifest.options[option_id].profiles
             xpan = XPAN in profiles and (xpan or EXTRAS not in profiles)
         else:
@@ -3181,6 +3185,13 @@ class App:
         self._background(work, done)
 
     # -- actions --------------------------------------------------------------
+
+    def _forget_rom(self):
+        """Leaves the copy on the disk; the build no longer uses it."""
+        self.state.set_rom(None)
+        self._rom_page("prepare")
+        self.wizard.save()
+        self.refresh()
 
     def _pick_rom(self):
         if self._card_busy():

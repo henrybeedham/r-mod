@@ -138,7 +138,7 @@ class StepInfo:
 STEPS = (
     StepInfo(CAMERA, 1, "Your camera", "Choose your camera and type its firmware version.",
              True, group=START),
-    StepInfo(ROM, 2, "Copy camera firmware", "Your own copy of the camera's firmware, needed to build (one time, read-only).",
+    StepInfo(ROM, 2, "Copy camera firmware", "Only needed for focus bracketing (one time, read-only).",
              True, group=CAMERA_SETUP, camera_visit=True),
     StepInfo(BOOTDISK, 3, "Enable card startup", "A one-time, permanent camera setting that lets it start a program "
              "from the card.", True, group=CAMERA_SETUP, camera_visit=True),
@@ -522,7 +522,9 @@ class Wizard:
             if a.rom_path is None:
                 if self.test_mode:
                     return StepStatus(NEEDS_ACTION, "Copy your camera’s firmware, choose an existing file, or skip this step.")
-                return StepStatus(NEEDS_ACTION, "A verified firmware copy is needed to continue.")
+                if a.needs_rom():
+                    return StepStatus(NEEDS_ACTION, "Focus bracketing needs your firmware copy.")
+                return StepStatus(SKIPPED, "Not needed for the mods you chose. Only focus bracketing needs it.")
             if check.status == OK:
                 if not self.test_mode and check.facts and check.facts.get("verified") is False:
                     return StepStatus(NEEDS_ACTION, "Checking the ROM...")
@@ -557,7 +559,7 @@ class Wizard:
                 label=phrase(a.manifest.profiles[a.profile].label))) if s.features_confirmed \
                 else StepStatus(NEEDS_ACTION, "Check your choice, then press Continue.")
         if step_id == BUILD:
-            needed = [STEP_BY_ID[x].title for x in (ROM, FEATURES) if self.status(x).status != DONE]
+            needed = [STEP_BY_ID[x].title for x in (ROM, FEATURES) if self.status(x).status not in (DONE, SKIPPED)]
             if self.build_summary is not None and self._build_matches(self.build_summary):
                 return StepStatus(DONE, "Your mod is built and double-checked.")
             if needed:
@@ -615,8 +617,9 @@ class Wizard:
     # -- paths and navigation ----------------------------------------------------------
 
     def one_time_done(self) -> list[str]:
-        """One-time steps that are not done (empty means the short path is available)."""
-        return [STEP_BY_ID[x].title for x in ONE_TIME if self.status(x).status != DONE]
+        """One-time steps that are not done (empty means the short path is available). A firmware copy that isn't needed is no step."""
+        return [STEP_BY_ID[x].title for x in ONE_TIME
+                if self.status(x).status != DONE and not (x == ROM and not self.test_mode and self.status(x).status == SKIPPED)]
 
     def path(self) -> list[str]:
         if self.test_mode:
@@ -823,8 +826,8 @@ GUIDE = {
               "The free GNU Arm 15.2.1 compiler. Step 5 helps you set it up."),
          Need("Camera visits", "Three: steps 2, 3 and 7 ask you to take the card to the camera."))),
     ROM: Guide(
-        "Make a private copy of your camera’s firmware for the build. This step reads the camera’s "
-        "firmware and saves a copy on your computer.",
+        "You only need this for focus bracketing. Otherwise press Continue: the camera checks its own firmware "
+        "at each start instead. This step reads the camera’s firmware and saves a private copy on your computer.",
         CAMERA_CARD_CHECKLIST,
         "The dump must be exactly 67,108,864 bytes and pass the builder's strict admission (check_rom: checksum, "
         "startup bytes and, for XPan, fingerprinted pages), plus the four BootInfo/IsScriptMode fingerprints "

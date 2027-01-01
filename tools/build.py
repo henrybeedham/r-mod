@@ -3,7 +3,8 @@
 Profiles, WAV input rules and opt-in options come from config/features.json (tools/features.py).
 Reads selected regular input files and writes the selected output directory only.
 Never contacts a camera, modifies raw card sectors, mutates source files, or installs tools.
-Requires explicit 64 MiB R5 2.2.1 ROM dump, 48 kHz mono 16-bit PCM WAVE files, and GCC 15.2.1 toolchain.
+Requires 48 kHz mono 16-bit PCM WAVE files (shutter-feedback) and the GCC 15.2.1 toolchain. The 64 MiB R5 2.2.1 ROM dump
+is optional (--rom); without it the camera checks and copies what the image needs of Canon's ROM (tools/no_dump.py).
 """
 from __future__ import annotations
 
@@ -20,9 +21,10 @@ TOOLS_DIR = Path(__file__).resolve().parent
 ROOT = TOOLS_DIR.parent
 SRC_DIR = ROOT / "src" / "r5_221"
 XPAN_TOOLS_DIR = ROOT / "src" / "experimental" / "xpan" / "tools"
+CALM_EDGES_TOOLS_DIR = ROOT / "src" / "experimental" / "is_calm_edges" / "tools"
 CONFIG_DIR = ROOT / "config"
 
-for _path in (TOOLS_DIR, XPAN_TOOLS_DIR):
+for _path in (TOOLS_DIR, XPAN_TOOLS_DIR, CALM_EDGES_TOOLS_DIR):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
@@ -47,12 +49,14 @@ from contracts import (
 )
 import features
 from image_format import finalize_image, inspect_image
+import no_dump
 from input_files import hash_regular_file, read_regular_file
 import record_indicator as ri
 import screenshot as sc
 import shutter_count as shc
 import crop_ratio as cr
 import focus_bracket as fb
+import calm_edges as ce
 from toolchain import POLICY_PATH, admit_toolchain, controlled_environment
 
 PROVENANCE_FILENAMES = ("conversion.json", "pcm-facts.json")
@@ -64,6 +68,7 @@ SCREENSHOT = FEATURES.options["screenshot"]
 SHUTTER_COUNT = FEATURES.options["shutter_count"]
 CROP_RATIO = FEATURES.options["crop_ratio"]
 FOCUS_BRACKET = FEATURES.options["focus_bracket"]
+CALM_EDGES = FEATURES.options["calm_edges"]
 # Option id (also the build_image parameter it fills) -> its owner module and choice catalog.
 OPTION_CATALOGS = {
     "record_indicator": (ri, "CHOICES"),
@@ -72,6 +77,7 @@ OPTION_CATALOGS = {
     "shutter_count": (shc, "CHOICES"),
     "crop_ratio": (cr, "CHOICES"),
     "focus_bracket": (fb, "CHOICES"),
+    "calm_edges": (ce, "CHOICES"),
 }
 
 
@@ -353,6 +359,7 @@ def check_rom(
     shutter_count: str | None = None,
     crop_ratio: str | None = None,
     focus_bracket: str | None = None,
+    calm_edges: str | None = None,
     manifest: dict = M,
     target_contract: dict = TARGET_CONTRACT,
     xpan_contract: dict = XPAN_TARGET_CONTRACT,
@@ -367,6 +374,7 @@ def check_rom(
         "record_indicator": record_indicator, "record_stop_indicator": record_stop_indicator, "screenshot": screenshot,
         "shutter_count": shutter_count, "crop_ratio": crop_ratio,
         "focus_bracket": focus_bracket,
+        "calm_edges": calm_edges,
     }
     violations = [
         v
@@ -386,6 +394,7 @@ def check_rom(
             shutter_count=shutter_count,
             crop_ratio=crop_ratio,
             focus_bracket=focus_bracket,
+            calm_edges=calm_edges,
             manifest=manifest,
             target_contract=target_contract,
             xpan_contract=xpan_contract,
@@ -406,6 +415,7 @@ def check_rom(
         "shutter_count": shc.admit_choice(shutter_count) if profile in XPAN_BUILD_PROFILES else None,
         "crop_ratio": cr.admit_choice(crop_ratio) if profile in CROP_RATIO.profiles else None,
         "focus_bracket": fb.admit_choice(focus_bracket) if profile in FOCUS_BRACKET.profiles else None,
+        "calm_edges": ce.admit_choice(calm_edges) if profile in CALM_EDGES.profiles else None,
         "target": provenance["target"],
         "resolved_path": str(rom_resolved),
         "bytes": provenance["bytes"],
@@ -421,7 +431,7 @@ def check_rom(
 
 def build_image(
     *,
-    rom_path: Path,
+    rom_path: Path | None,
     startup_wav: Path | None = None,
     shutter_wav: Path | None = None,
     toolchain_dir: Path,
@@ -439,6 +449,7 @@ def build_image(
     shutter_count: str | None = None,
     crop_ratio: str | None = None,
     focus_bracket: str | None = None,
+    calm_edges: str | None = None,
 ) -> dict:
     """Execute an offline build for shutter-feedback (default), xpan-crop or extras (xpan-crop's extras, no crop)."""
     error = api_selection_error(
@@ -449,10 +460,15 @@ def build_image(
             "record_indicator": record_indicator, "record_stop_indicator": record_stop_indicator,
             "screenshot": screenshot, "shutter_count": shutter_count, "crop_ratio": crop_ratio,
         "focus_bracket": focus_bracket,
+            "calm_edges": calm_edges,
         },
     )
     if error:
         raise ValueError(error)
+    if rom_path is None and fb.enabled(fb.admit_choice(focus_bracket)):
+        raise ValueError(NO_ROM_FOCUS_BRACKET)
+    if fb.enabled(fb.admit_choice(focus_bracket)) and ce.enabled(ce.admit_choice(calm_edges)):
+        raise ValueError(ce.NOT_WITH_FOCUS_BRACKET)
     if profile in XPAN_BUILD_PROFILES:
         from xpan_build import build_xpan_image
 
@@ -475,6 +491,7 @@ def build_image(
             shutter_count=shutter_count,
             crop_ratio=crop_ratio,
             focus_bracket=focus_bracket,
+            calm_edges=calm_edges,
             **({} if XPAN_BUILD_PROFILES[profile] else {"crop": False}),
         )
     """Execute the full offline shutter-feedback build into a fresh output directory."""
@@ -482,9 +499,14 @@ def build_image(
     validate_target_contract_consistency(manifest, target_contract)
     _, toolchain_admission = admit_toolchain(toolchain_dir, policy_path=policy_path)
 
-    rom_caller_path, rom_resolved, startup, rom_provenance = _admit_rom_file(
-        rom_path, manifest=manifest, target_contract=target_contract
-    )
+    from_camera = rom_path is None  # tools/no_dump.py: the camera supplies and checks what a dump does here
+    if from_camera:
+        camera_regions, camera_checksums = no_dump.regions(target_contract), no_dump.load_checksums()
+        startup, rom_provenance = no_dump.stand_in(manifest), no_dump.admission(target_contract, camera_regions)
+    else:
+        rom_caller_path, rom_resolved, startup, rom_provenance = _admit_rom_file(
+            rom_path, manifest=manifest, target_contract=target_contract
+        )
     actual_rom_sha256 = rom_provenance["sha256"]
 
     pcm, audio_facts, asset_provenance, provenance_paths = admit_audio_role(startup_wav)
@@ -501,6 +523,8 @@ def build_image(
         "capture_observer": True,
         "shutter_feedback": True,
     }
+    if from_camera:
+        configuration["startup_from_camera"] = True
 
     tracked = (
         [
@@ -547,6 +571,7 @@ def build_image(
         ]
         + provenance_paths
         + shutter_provenance_paths
+        + (list(no_dump.INPUTS) if from_camera else [])
     )
     fingerprint = lambda: {str(p): hash_regular_file(p) for p in tracked}
     inputs = fingerprint()
@@ -560,7 +585,7 @@ def build_image(
     (out / "source-manifest.json").write_bytes(manifest_bytes)
     source_digest = hashlib.sha256(manifest_bytes).hexdigest()
 
-    body, log_offsets = build_template(actual_rom_sha256, source_digest)
+    body, log_offsets = build_template(actual_rom_sha256 or no_dump.IDENTITY, source_digest)
     (out / "audio-log-template.txt").write_bytes(body)
     (out / "audio.pcm").write_bytes(pcm)
     (out / "audio-descriptor.bin").write_bytes(bytes(DESCRIPTOR_BYTES))
@@ -590,6 +615,10 @@ def build_image(
     defs["observe_capture"] = 1
     defs["shutter_feedback"] = 1
     (out / "firmware.inc").write_text("".join(".equ FW_" + k.upper() + ", " + hex(v) + "\n" for k, v in defs.items()))
+
+    if from_camera:
+        with (out / "firmware.inc").open("a") as f:
+            f.write(no_dump.DEFINE)
 
     witness = manifest["witness"]
     fields = {name: index * 4 for index, name in enumerate(schema["field_order"])}
@@ -711,6 +740,8 @@ def build_image(
     )
 
     (out / "startup.bin").write_bytes(startup)
+    if from_camera:
+        (out / "startup-facts.inc").write_text(no_dump.facts(camera_regions, camera_checksums, startup, manifest))
     linker = (SRC_DIR / "handoff.ld").read_text()
     for key, value in {
         "AUTOEXEC_BASE": manifest["autoexec_base"],
@@ -729,6 +760,7 @@ def build_image(
         (SRC_DIR / "sound_boot.c", "sound_boot.o"),
         (SRC_DIR / "canon_start.c", "canon_start.o"),
         (out / "sound-worker-bindings.c", "sound-worker-bindings.o"),
+        *([(no_dump.SOURCES[1], "startup_copy.o")] if from_camera else []),
     ]
     for source_file, object_name in c_sources:
         run(
@@ -764,6 +796,9 @@ def build_image(
     )
     patched = patch_startup(startup, symbols["copied_startup"], symbols, manifest=manifest)
     (out / "startup.bin").write_bytes(patched)
+    if from_camera:
+        no_dump.check_linked(symbols, manifest)
+        (out / "startup-facts.inc").write_text(no_dump.facts(camera_regions, camera_checksums, patched, manifest))
     (out / "audio-descriptor.bin").write_bytes(descriptor(symbols["audio_pcm"], len(pcm)))
     (out / "shutter-descriptor.bin").write_bytes(descriptor(symbols["shutter_pcm"], len(shutter_pcm)))
 
@@ -806,7 +841,7 @@ def build_image(
         raise ValueError("build inputs changed") from exc
     if current_inputs != inputs:
         raise ValueError("build inputs changed")
-    if hash_regular_file(rom_resolved, exact_bytes=rom_provenance["bytes"]) != actual_rom_sha256:
+    if not from_camera and hash_regular_file(rom_resolved, exact_bytes=rom_provenance["bytes"]) != actual_rom_sha256:
         raise ValueError("selected ROM changed during build")
     if hash_regular_file(audio_facts["resolved_path"], exact_bytes=audio_facts["wav_bytes"]) != audio_facts["wav_sha256"]:
         raise ValueError("selected startup WAV changed during build")
@@ -933,7 +968,7 @@ def build_image(
     }
 
     caller_input_hashes = {
-        "rom": {
+        "rom": None if from_camera else {
             "caller_input_path": rom_caller_path,
             "resolved_path": str(rom_resolved),
             "bytes": rom_provenance["bytes"],
@@ -1023,6 +1058,10 @@ def build_image(
     return record
 
 
+# Its step lists are made from Canon's own on the PC, and config/region_checksums.json has no checksum of its pages.
+NO_ROM_FOCUS_BRACKET = "--focus-bracket mechanical needs --rom: its step lists are made from your camera's firmware copy"
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The public CLI; profile, WAV and option arguments come from config/features.json."""
     ap = argparse.ArgumentParser(
@@ -1037,7 +1076,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=FEATURES.default_profile,
         help=FEATURES.profile_cli_help,
     )
-    ap.add_argument("--rom", type=Path, required=True, help="Path to user's 64 MiB Canon EOS R5 2.2.1 ROM dump")
+    ap.add_argument(
+        "--rom", type=Path, required=False,
+        help="Path to user's 64 MiB Canon EOS R5 2.2.1 ROM dump. Without it the camera itself checks Canon's code at each "
+             "start and copies what the image needs of it",
+    )
     for spec in FEATURES.inputs.values():
         ap.add_argument(spec.flag, type=Path, required=False, help=spec.cli_help)
     ap.add_argument("--toolchain", type=Path, required=True, help="Directory containing arm-none-eabi GCC 15.2.1 binaries")
@@ -1053,6 +1096,10 @@ def main(argv: list[str] | None = None) -> int:
     error = cli_selection_error(args)
     if error:
         ap.error(error)
+    if args.rom is None and fb.enabled(fb.admit_choice(args.focus_bracket)):
+        ap.error(NO_ROM_FOCUS_BRACKET)
+    if fb.enabled(fb.admit_choice(args.focus_bracket)) and ce.enabled(ce.admit_choice(args.calm_edges)):
+        ap.error(ce.NOT_WITH_FOCUS_BRACKET)
 
     record = build_image(
         rom_path=args.rom,
@@ -1067,6 +1114,7 @@ def main(argv: list[str] | None = None) -> int:
         shutter_count=args.shutter_count,
         crop_ratio=args.crop_ratio,
         focus_bracket=args.focus_bracket,
+        calm_edges=args.calm_edges,
     )
     indicator = record.get("record_indicator") or {}
     print(
@@ -1077,7 +1125,7 @@ def main(argv: list[str] | None = None) -> int:
                 "output_image": record["output_image"],
                 "bytes": record["format"]["bytes"],
                 "sha256": record["format"]["sha256"],
-                "rom_sha256": record["caller_input_hashes"]["rom"]["sha256"],
+                "rom_sha256": record["rom_admission"]["sha256"],
                 "reservation": record["reservation"],
                 "record_indicator": indicator.get("cue", "off")
                 if args.profile in RECORD_INDICATOR.profiles
@@ -1093,6 +1141,8 @@ def main(argv: list[str] | None = None) -> int:
                    if args.profile in CROP_RATIO.profiles else {}),
                 **({"focus_bracket": (record.get("focus_bracket") or {}).get("choice", "off")}
                    if args.profile in FOCUS_BRACKET.profiles else {}),
+                **({"calm_edges": (record.get("calm_edges") or {}).get("choice", "off")}
+                   if args.profile in CALM_EDGES.profiles else {}),
             }
         )
     )

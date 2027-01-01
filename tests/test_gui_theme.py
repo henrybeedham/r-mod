@@ -405,12 +405,28 @@ class WindowSmokeTests(WindowFixture):
         shortcut.invoke()
         self.assertFalse(start.winfo_manager())
         self.assertTrue(app.rom_pages["return"].winfo_manager())
-        self.assertTrue(app.next_button.instate(["disabled"]))
+        self.assertFalse(app.next_button.instate(["disabled"]), "only focus bracketing needs the copy")
         self._destroy()
         self.root = make_root()
         reopened = self.build("light")
         self.assertTrue(reopened.rom_pages["return"].winfo_manager())
-        self.assertTrue(reopened.next_button.instate(["disabled"]))
+        self.assertFalse(reopened.next_button.instate(["disabled"]))
+
+    def test_a_firmware_copy_can_be_left_out_again(self):
+        app = self.build("light")
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        copy = Path(folder.name) / "gang100.bin"
+        copy.write_bytes(b"not a firmware copy")
+        app.state.set_rom(copy)
+        app.wizard.goto(self.wizard_mod.ROM)
+        app._rom_page("file")
+        app.rom_forget_button.invoke()
+        self.assertIsNone(app.state.rom_path)
+        self.assertIsNone(app.wizard.saved.rom_path)
+        self.assertTrue(copy.exists(), "the file stays")
+        self.assertTrue(app.rom_pages["prepare"].winfo_manager())
+
 
     def test_camera_visits_and_card_size_are_named(self):
         app = self.build("light")

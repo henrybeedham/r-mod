@@ -105,19 +105,21 @@ Each step opens on the current task. Additional instructions, equipment lists an
 
 Choose your camera from the list (every EOS R model, or *Other EOS R camera*) and type the firmware version shown in the camera's Setup menu; the step shows how to find it. An **EOS R5** with **2.2.1** says *Tested: the mods are built for this camera.* and you can continue. Any other camera or firmware says *Untested on this camera* and opens [test mode](#testing-on-another-camera). **What will I need for setup?** lists the equipment for the full setup.
 
-This is your own statement. The ROM check in step 2 verifies the firmware itself, and only an R5 `2.2.1` copy can be built.
+This is your own statement. The camera checks its own firmware at each start, and the mod runs only on an R5 with `2.2.1`.
 
 ### Step 2. ROM dump (one time)
+
+**You only need this step for focus bracketing with flash.** For every other mod press **Continue**: the mod is then built without a firmware copy, and the camera checks its own firmware at each start instead.
 
 The wizard calls this step **Copy camera firmware**. It remembers your place if you close the window while the card is in the camera.
 
 1. **At your computer**, back up the photos on your camera-formatted FAT32 SDHC card (32 GB or smaller). Insert it in the Mac’s built-in slot and choose **Find my SD card**. Select the card, then **Prepare this card**. Check the named card before confirming. The Assistant checks the SCRIPT marker and verifies the FAT32 volume before it copies the scripts. If verification stops here, keep the card in the Mac and follow the [verification recovery steps](#card-verification-on-macos). For an existing script-marked card, open **Which SD card can I use?** for the folder staging option.
 2. **At your camera**, follow the on-screen checklist. Keep it open until you have returned the card to the computer.
-3. **Back at your computer**, choose **Import and check firmware copy** and select the returned card. The Assistant saves a private copy locally and checks it with the builder. **Continue** becomes available after verification.
+3. **Back at your computer**, choose **Import and check firmware copy** and select the returned card. The Assistant saves a private copy locally and checks it with the builder. When the copy is verified, the build uses it. **Build without this copy** leaves it out again and keeps the file.
 
 If you already have the firmware file from your own camera, choose **I already have a firmware copy**. If you already ran the camera step, choose **I’m returning with a card from the camera**. Both routes are available on Windows and Linux too.
 
-If you only want to turn BootDisk on or off (for example for a Magic Lantern build that needs no firmware copy), you can go straight to Step 3 from the link on this step or the sidebar. Building R Mod still requires a verified EOS R5 `2.2.1` firmware copy.
+If you only want to turn BootDisk on or off (for example for a Magic Lantern build that needs no firmware copy), you can go straight to Step 3 from the link on this step or the sidebar. Only focus bracketing is built from a verified EOS R5 `2.2.1` firmware copy.
 
 ### Step 3. Enable BootDisk (one time)
 
@@ -131,12 +133,12 @@ For an earlier setup, expand **My camera already starts from a card**. Checking 
 
 ### Step 4. Choose your mods
 
-*Screenshot, described:* one list with a checkbox per mod, all at the same level: **XPan panorama**, **Screenshot button** (`--screenshot rate`), **Sound when recording starts** with a small menu (Ding, Chirp, Beep), **Sound when recording stops** (Dong), **Shutter count in the menu** (`--shutter-count`) with a small menu (Total, Total + mechanical) and **Custom startup and shutter sounds**. Tick only what you want. Each row says **Tested** or, in vermilion, **Not tested yet**, from the status in [`config/features.json`](../config/features.json); the full test notes are in `BUILD-CONTENTS.txt`. Ticking a start sound begins with the tested choice (Ding); untick and tick it again and it keeps the last one you chose.
+*Screenshot, described:* one list with a checkbox per mod, all at the same level: **XPan panorama**, **Screenshot button** (`--screenshot rate`), **Sound when recording starts** with a small menu (Ding, Chirp, Beep), **Sound when recording stops** (Dong), **Shutter count in the menu** (`--shutter-count`) with a small menu (Total, Total + mechanical), **Calmer edges in movies** (`--calm-edges`) with a small menu (On, On with a test log) and **Custom startup and shutter sounds**. Tick only what you want. Each row says **Tested** or, in vermilion, **Not tested yet**, from the status in [`config/features.json`](../config/features.json); the full test notes are in `BUILD-CONTENTS.txt`. Ticking a start sound begins with the tested choice (Ding); untick and tick it again and it keeps the last one you chose.
 
 The app picks the build from your ticks:
 
 - XPan, with any extras you ticked: `--profile xpan-crop`.
-- The screenshot button, recording sounds and shutter count without XPan: `--profile extras`, which leaves out all of the XPan code. That build ran on the developer's R5 on 16 December 2026 ([what was checked](usage.md#extras-without-xpan---profile-extras)).
+- The screenshot button, recording sounds, shutter count and calmer edges without XPan: `--profile extras`, which leaves out all of the XPan code. That build ran on the developer's R5 on 16 December 2026 ([what was checked](usage.md#extras-without-xpan---profile-extras)).
 - Custom sounds: `--profile shutter-feedback`. It is a separate build, so ticking it unticks the other mods and the other way round. Private lab estimates suggest XPan and custom sounds together would exceed the camera's free memory.
 
 Ding was tested on the REC press on a private lab build with XPan. Chirp ran in a private A/B trial with the same trigger, and Beep (the 2 kHz tone) ran on an earlier private build with a different trigger, so both are marked as not tested yet. Dong was tested together with the ding; without a start cue it has not run on hardware. If you untick everything, **Continue** waits until you tick a mod.

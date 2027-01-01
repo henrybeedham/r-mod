@@ -120,7 +120,7 @@ class BuildSummary:
     heap_floor: int
     heap_pool: int
     source_manifest_sha256: str
-    rom_sha256: str
+    rom_sha256: str | None  # None: built without a firmware copy
     gcc_version: str
     wavs: dict[str, dict]
 
@@ -139,7 +139,7 @@ def summarize(output_dir: Path) -> BuildSummary:
     sha = hashlib.sha256(data).hexdigest()
     profile = record.get("build_profile", record["profile"])
     # Builds without either cue record no indicator; builds from before the stop cue record no stop_cue;
-    # builds without --screenshot or --shutter-count (or from before them) record neither.
+    # builds without --screenshot, --shutter-count or --calm-edges (or from before them) record neither.
     indicator = record.get("record_indicator") or {}
     options = {
         "record_indicator": indicator.get("cue", "off"),
@@ -147,9 +147,11 @@ def summarize(output_dir: Path) -> BuildSummary:
         "screenshot": (record.get("screenshot") or {}).get("trigger", "off"),
         "shutter_count": (record.get("shutter_count") or {}).get("choice", "off"),
     } if profile in ("xpan-crop", "extras") else {}  # the builds that take the extras
+    if profile == "extras":
+        options["calm_edges"] = (record.get("calm_edges") or {}).get("choice", "off")
     if profile == "xpan-crop":
         options["crop_ratio"] = (record.get("crop_ratio") or {}).get("choice", "off")
-    if profile == "extras":
+    if profile in ("xpan-crop", "extras"):
         options["focus_bracket"] = (record.get("focus_bracket") or {}).get("choice", "off")
     wavs = {}
     for key in ("startup_wav", "shutter_wav"):
@@ -168,7 +170,7 @@ def summarize(output_dir: Path) -> BuildSummary:
         heap_floor=firmware["minimum_user_left"],
         heap_pool=firmware["user_length"],
         source_manifest_sha256=record["witness"]["source_manifest_sha256"],
-        rom_sha256=record["caller_input_hashes"]["rom"]["sha256"],
+        rom_sha256=(record["caller_input_hashes"].get("rom") or {}).get("sha256"),
         gcc_version=record["caller_input_hashes"]["toolchain"]["gcc_version"],
         wavs=wavs,
     )
@@ -213,7 +215,8 @@ def contents_text(s: BuildSummary, manifest: features.FeatureManifest, now: date
         f"  SHA-256 {s.sha256}" + ("" if s.sha256_matches_build_json else "  (DOES NOT MATCH build.json)"),
         memory_line(s),
         f"Source manifest SHA-256 (quote this in test reports): {s.source_manifest_sha256}",
-        f"Built from your ROM with SHA-256 {s.rom_sha256} (keep the ROM private).",
+        f"Built from your ROM with SHA-256 {s.rom_sha256} (keep the ROM private)." if s.rom_sha256 else
+        "Built without a firmware copy: the camera checks its own firmware at each start.",
         f"Toolchain: GNU Arm GCC {s.gcc_version}",
         "",
         "Not in this build and not done by the build: enabling BootDisk in the camera, writing card",
