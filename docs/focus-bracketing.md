@@ -57,7 +57,7 @@ When there is a new version of the mod, the program gets it from this repository
 
 ## Build it yourself
 
-You need your own firmware copy and a prepared card. The [Getting started guide](getting-started.md) explains both. There are two ways to build:
+You need your own firmware copy (this option can't be built without `--rom`) and a prepared card. The [Getting started guide](getting-started.md) explains both. There are two ways to build:
 
 - **With a window:** run R Mod Assistant from this repository with `python3 tools/gui/app.py`. Leave out XPan, or choose it together with the crop ratio set in the camera, and tick **Focus bracketing with flash**. The ready-made Assistant from the original R Mod project doesn't have this option.
 - **With a command:**

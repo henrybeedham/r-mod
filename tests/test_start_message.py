@@ -148,10 +148,10 @@ class Screen(unittest.TestCase):
         c.screen_part_find.argtypes = [ctypes.c_char_p, ctypes.c_uint]
         c.show.argtypes = [ctypes.c_uint] * 3 + [ctypes.c_char_p]
 
-    def show(self, ending=AS_USUAL, rom=STEPS_ROM, broken=0):
+    def show(self, ending=AS_USUAL, rom=STEPS_ROM, broken=0, found=FOUND):
         """(the steps, the lines on the screen)"""
         self.c.reset(broken, 0)
-        self.c.show(ending, WANTED, FOUND, rom)
+        self.c.show(ending, WANTED, found, rom)
         steps = list(self.c.the_steps().contents)
         self.wait = steps[63]
         return [s for s in steps[:63] if s], self.read()
@@ -198,6 +198,11 @@ class Text(Screen):
         for ending, text in enumerate(self.ENDINGS):
             self.assertEqual(self.show(ending)[1], ["R MOD NOT STARTED", *self.TEXT, *text,
                                                     f"FIRMWARE CHECK {FOUND:08X} NEEDS {WANTED:08X}"])
+
+    def test_other_code_on_the_right_firmware_has_its_own_text(self):
+        lines = self.show(found=WANTED)[1]
+        self.assertEqual(lines[1:3], ["CANONS CODE IN THIS CAMERA", "IS NOT THE ONE EXPECTED."])
+        self.assertEqual(lines[3:5], self.TEXT[2:])
 
     def test_it_is_explained_in_the_docs(self):
         self.assertIn("R MOD NOT STARTED", (ROOT / "docs" / "usage.md").read_text(encoding="utf-8"))

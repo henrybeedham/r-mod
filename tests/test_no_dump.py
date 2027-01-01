@@ -547,6 +547,15 @@ class MockBuilds(unittest.TestCase):
         self.assertFalse((self.out / "startup-facts.inc").exists())
         self.assertNotIn("startup_copy", (self.out / "build.log").read_text())
 
+    def test_focus_bracketing_without_a_dump_is_refused_with_the_reason(self):
+        args = ["--profile", "extras", "--focus-bracket", "mechanical", "--toolchain", "x", "--output", "y"]
+        with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit) as end:
+            build_mod.main(args)
+        self.assertEqual(end.exception.code, 2)
+        self.assertIn(build_mod.NO_ROM_FOCUS_BRACKET, " ".join(said.getvalue().split()))
+        with self.assertRaisesRegex(ValueError, "needs --rom"):
+            build_mod.build_image(rom_path=None, toolchain_dir=Path("x"), output_dir=Path("y"), profile="extras", focus_bracket="mechanical")
+
     def test_the_command_line_takes_the_crop_without_a_dump(self):
         proc = subprocess.run(
             [sys.executable, str(ROOT / "tools" / "build.py"), "--profile", "xpan-crop", "--toolchain", str(self.root / "none"),

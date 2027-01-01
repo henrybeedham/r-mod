@@ -455,6 +455,8 @@ def build_image(
     )
     if error:
         raise ValueError(error)
+    if rom_path is None and fb.enabled(fb.admit_choice(focus_bracket)):
+        raise ValueError(NO_ROM_FOCUS_BRACKET)
     if profile in XPAN_BUILD_PROFILES:
         from xpan_build import build_xpan_image
 
@@ -1043,6 +1045,10 @@ def build_image(
     return record
 
 
+# Its step lists are made from Canon's own on the PC, and config/region_checksums.json has no checksum of its pages.
+NO_ROM_FOCUS_BRACKET = "--focus-bracket mechanical needs --rom: its step lists are made from your camera's firmware copy"
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The public CLI; profile, WAV and option arguments come from config/features.json."""
     ap = argparse.ArgumentParser(
@@ -1077,6 +1083,8 @@ def main(argv: list[str] | None = None) -> int:
     error = cli_selection_error(args)
     if error:
         ap.error(error)
+    if args.rom is None and fb.enabled(fb.admit_choice(args.focus_bracket)):
+        ap.error(NO_ROM_FOCUS_BRACKET)
 
     record = build_image(
         rom_path=args.rom,
