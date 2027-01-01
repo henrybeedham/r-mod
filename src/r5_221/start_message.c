@@ -238,7 +238,9 @@ static char *checksum_add(char *to, unsigned sum)
 }
 
 /* What is wrong, and what the user can do. A line has room for 32 signs. */
-#define CAUSE_TEXT "THIS FILE IS ONLY FOR THE\nEOS R5 WITH FIRMWARE 2.2.1.\nTAKE THE CARD OUT TO USE\nTHE CAMERA WITHOUT THE MOD."
+#define WRONG_FIRMWARE "THIS FILE IS ONLY FOR THE\nEOS R5 WITH FIRMWARE 2.2.1.\nTAKE THE CARD OUT TO USE\nTHE CAMERA WITHOUT THE MOD."
+/* The sum is that of 2.2.1, but some other part of Canon's code is not (startup_copy.c, in a file built without a firmware copy). */
+#define OTHER_CODE "CANONS CODE IN THIS CAMERA\nIS NOT THE ONE EXPECTED.\nTAKE THE CARD OUT TO USE\nTHE CAMERA WITHOUT THE MOD."
 
 /* What the camera does next */
 static const char *ending_text(enum start_message_ending ending)
@@ -262,7 +264,7 @@ void start_message_draw(volatile unsigned short *picture, const struct start_mes
     for (unsigned i = 0u; i < SCREEN_WIDTH * SCREEN_HEIGHT; i++)
         picture[i] = BLACK;
     y = text_draw(picture, TOP, SIZE_TITLE, "R MOD NOT STARTED");
-    y = text_draw(picture, y + GAP, SIZE_TEXT, CAUSE_TEXT);
+    y = text_draw(picture, y + GAP, SIZE_TEXT, message->found == message->wanted ? OTHER_CODE : WRONG_FIRMWARE);
     y = text_draw(picture, y + GAP, SIZE_TEXT, ending_text(message->ending)) + GAP;
     end = checksum_add(text_add(line, "FIRMWARE CHECK "), message->found);
     *checksum_add(text_add(end, " NEEDS "), message->wanted) = 0;
